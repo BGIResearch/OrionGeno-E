@@ -1,0 +1,718 @@
+"""Project workflow for OrionGeno prediction, external evidence, and shallow merge."""
+
+import os
+import json
+from pathlib import Path
+import shlex
+import sys
+
+
+def _workflow_dir():
+    snakemake_workflow = globals().get("workflow")
+    for attr in ("basedir", "current_basedir"):
+        basedir = getattr(snakemake_workflow, attr, None)
+        if callable(basedir):
+            try:
+                basedir = basedir()
+            except TypeError:
+                basedir = None
+        if basedir:
+            path = Path(basedir).resolve()
+            return path.parent if path.name == "rules" else path
+    snakefile = getattr(snakemake_workflow, "snakefile", None)
+    if snakefile:
+        return Path(snakefile).resolve().parent
+    if "__file__" in globals():
+        return Path(__file__).resolve().parent
+    return Path.cwd()
+
+
+WORKFLOW_DIR = _workflow_dir()
+REPO_ROOT = WORKFLOW_DIR.parent
+sys.path.insert(0, os.fspath(WORKFLOW_DIR / "lib"))
+sys.path.insert(0, os.fspath(REPO_ROOT))
+from oriongeno.evidence_tools.config import EVIDENCE_DEFAULTS
+from oriongeno.merge.config import resolve_merge_config, resolve_coding_qc_config
+from oriongeno.merge.options import workflow_policy_arguments
+from oriongeno.merge_modes import LEARNED_MERGE_MODES, normalize_merge_mode
+from benchmark_summary import write_benchmark_summary
+from environment_report import write_environment_report
+from log_diagnostics import safe_write_failure_diagnostics, write_failure_diagnostics
+from runtime_resources import checkpoint_inputs
+from oriongeno.multi_predict import parse_device_list
+from workflow.lib.learned_inputs import configure_learned_inputs
+from workflow_config import (
+    build_config_report,
+    format_config_errors,
+    resolve_config_paths,
+    validate_config,
+)
+
+
+configfile: os.fspath(WORKFLOW_DIR / "config" / "evidence_merge.yaml")
+
+
+CONFIG_ERRORS = resolve_config_paths(config)
+if not CONFIG_ERRORS:
+    config.update(configure_learned_inputs(config))
+    CONFIG_ERRORS = validate_config(config)
+if CONFIG_ERRORS:
+    raise ValueError(format_config_errors(CONFIG_ERRORS))
+
+
+# --- Gzipped-genome support -------------------------------------------------
+# Accept a .gz genome directly: redirect config["genome"] to a decompressed copy
+# under the evidence work_dir and expose the original gz so a decompress rule can
+# produce it. Downstream rules keep referencing config["genome"] unchanged.
+ORIGINAL_GENOME_GZ = ""
+_genome_cfg = str(config.get("genome", ""))
+if _genome_cfg.endswith(".gz"):
+    _ev_cfg = config.get("external_evidence", {}) or {}
+    _gwork = _ev_cfg.get("work_dir", EVIDENCE_DEFAULTS["work_dir"])
+    _gbase = os.path.basename(_genome_cfg)[:-3]  # strip .gz
+    if not (_gbase.endswith(".fna") or _gbase.endswith(".fa") or _gbase.endswith(".fasta")):
+        _gbase = _gbase + ".fna"
+    ORIGINAL_GENOME_GZ = _genome_cfg
+    config["genome"] = os.path.join(_gwork, _gbase)
+# ----------------------------------------------------------------------------
+
+ENV_PREFIX = config.get(
+    "env_prefix",
+    "",
+)
+RUNNER = config.get("runner", sys.executable)
+THREADS = config.get("threads", EVIDENCE_DEFAULTS["threads"])
+
+def _as_bool(value):
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+    return bool(value)
+
+
+RUN_ORIONGENO = _as_bool(config.get("enable_oriongeno_prediction", False))
+RUN_EVIDENCE = _as_bool(config.get("enable_external_evidence_run", False))
+
+PREDICTION_CONFIG = config.get("prediction", {})
+PREDICTION_DEVICES = parse_device_list(PREDICTION_CONFIG.get("devices", "auto")) if RUN_ORIONGENO else []
+EVIDENCE_CONFIG = config.get("external_evidence", {})
+SPLICE_QC_CONFIG = config.get("oriongeno_splice_qc", {})
+MODEL_QC_CONFIG = resolve_coding_qc_config(config.get("oriongeno_model_qc", {}))
+MERGE_CONFIG = resolve_merge_config(config.get("evidence_merge", {}))
+
+ORIONGENO_GFF = config["oriongeno_gff"]
+CONFIGURED_EVIDENCE_GFF = config.get("evidence_gff", "results/evidence/oriongeno_evidence.gff")
+EVIDENCE_GFF = (
+    EVIDENCE_CONFIG.get(
+        "output_gff",
+        CONFIGURED_EVIDENCE_GFF,
+    )
+    if RUN_EVIDENCE
+    else CONFIGURED_EVIDENCE_GFF
+)
+EVIDENCE_PROTEINS = EVIDENCE_CONFIG.get(
+    "output_proteins",
+    "results/evidence/oriongeno_evidence.proteins.fasta",
+)
+EVIDENCE_TRANSCRIPTS = EVIDENCE_CONFIG.get(
+    "output_transcripts",
+    "results/evidence/oriongeno_evidence.transcripts.fasta",
+)
+EVIDENCE_SUMMARY = EVIDENCE_CONFIG.get("summary", "results/evidence/oriongeno_evidence.summary.json")
+EVIDENCE_PSEUDOGENE_CANDIDATES = EVIDENCE_CONFIG.get(
+    "pseudogene_candidates",
+    f"{os.path.splitext(EVIDENCE_GFF)[0]}.pseudogene_candidates.tsv",
+)
+RUN_ORIONGENO_SPLICE_QC = _as_bool(SPLICE_QC_CONFIG.get("enabled", RUN_EVIDENCE))
+ORIONGENO_SPLICE_QC_SCORES = SPLICE_QC_CONFIG.get(
+    "scores",
+    "logs/oriongeno_prediction_splice_scores.tsv",
+)
+ORIONGENO_SPLICE_QC_SUMMARY = SPLICE_QC_CONFIG.get(
+    "summary",
+    "logs/oriongeno_prediction_splice_score_summary.tsv",
+)
+ORIONGENO_SPLICE_QC_ANNOTATED_GFF = SPLICE_QC_CONFIG.get(
+    "annotated_gff",
+    "results/oriongeno/oriongeno_prediction.splice_scored.gff",
+)
+
+MERGED_OUTPUT = config["merged_output"]
+MERGE_SUMMARY = config.get("merge_summary", f"{MERGED_OUTPUT}.summary.json")
+MERGE_MODE = normalize_merge_mode(
+    MERGE_CONFIG["mode"]
+)
+MERGE_MODEL = MERGE_CONFIG.get("merge_model", "")
+MERGE_FEATURES = MERGE_CONFIG.get("merge_features", "")
+MERGE_FEATURES_MANIFEST = MERGE_CONFIG.get("merge_features_manifest", "")
+if MERGE_MODE in LEARNED_MERGE_MODES and not MERGE_FEATURES_MANIFEST:
+    MERGE_FEATURES_MANIFEST = str(Path(MERGE_FEATURES).parent / "completion.json")
+MERGE_CANDIDATE_MIN_SUPPORT_SOURCES = MERGE_CONFIG["candidate_min_support_sources"]
+MERGE_DECISION_SUMMARY = MERGE_CONFIG.get("decision_summary", "")
+if MERGE_MODE in LEARNED_MERGE_MODES and not MERGE_DECISION_SUMMARY:
+    MERGE_DECISION_SUMMARY = f"{MERGED_OUTPUT}.decision.tsv"
+MERGE_PROVENANCE_TSV = (
+    MERGE_CONFIG.get("provenance_tsv") or f"{MERGED_OUTPUT}.provenance.tsv"
+)
+MERGE_RUN_MANIFEST = (
+    MERGE_CONFIG.get("run_manifest") or f"{MERGED_OUTPUT}.run_manifest.json"
+)
+MERGE_MANIFEST_GENOME = config.get("genome", "")
+RUN_ORIONGENO_MODEL_QC = _as_bool(MODEL_QC_CONFIG["enabled"])
+DROPPED_TRANSCRIPTS_GFF = config.get(
+    "dropped_transcripts_gff", f"{MERGED_OUTPUT}.dropped_transcripts.gff3"
+)
+GOLD_REFERENCE_GTF = config.get("gold_reference_gtf", "")
+WORKFLOW_REPORT = config.get("workflow_report", "logs/workflow_config.json")
+ENVIRONMENT_REPORT = config.get("environment_report", "logs/workflow_environment.tsv")
+ENVIRONMENT_TOOLS = config.get(
+    "environment_tools",
+    [
+        "python",
+        "snakemake",
+        "diamond",
+        "hisat2",
+        "hisat2-build",
+        "samtools",
+        "minimap2",
+        "miniprot",
+        "stringtie",
+        "gffcompare",
+        "gffread",
+        "blastp",
+        "makeblastdb",
+        "snap",
+        "fathom",
+        "forge",
+        "hmm-assembler.pl",
+    ],
+)
+BENCHMARK_SUMMARY = config.get("benchmark_summary", "logs/benchmark_summary.tsv")
+BENCHMARK_SCAN_DIRS = config.get(
+    "benchmark_scan_dirs",
+    [EVIDENCE_CONFIG.get("stage_log_dir", EVIDENCE_DEFAULTS["stage_log_dir"])],
+)
+PREDICTION_BENCHMARK = PREDICTION_CONFIG.get(
+    "benchmark", os.path.join(os.path.dirname(config.get("oriongeno_log", "logs/oriongeno_predict.log")),
+                              "oriongeno_predict.benchmark.tsv")
+)
+BENCHMARK_SCAN_DIRS = list(BENCHMARK_SCAN_DIRS) if not isinstance(BENCHMARK_SCAN_DIRS, str) else [BENCHMARK_SCAN_DIRS]
+MERGE_BENCHMARK = os.path.join(os.path.dirname(config.get("merge_log", "logs/evidence_merge.log")),
+                               "evidence_merge.benchmark.tsv")
+BENCHMARK_SCAN_DIRS.append(os.path.dirname(MERGE_BENCHMARK))
+if RUN_ORIONGENO:
+    BENCHMARK_SCAN_DIRS.append(os.path.dirname(PREDICTION_BENCHMARK))
+FAILURE_DIAGNOSTICS = config.get("failure_diagnostics", "logs/failure_diagnostics.md")
+DIAGNOSTIC_LOG_DIRS = config.get(
+    "diagnostic_log_dirs",
+    ["logs", EVIDENCE_CONFIG.get("stage_log_dir", EVIDENCE_DEFAULTS["stage_log_dir"])],
+)
+DIAGNOSTIC_TAIL_LINES = int(config.get("diagnostic_tail_lines", 80))
+onerror:
+    safe_write_failure_diagnostics(
+        DIAGNOSTIC_LOG_DIRS,
+        FAILURE_DIAGNOSTICS,
+        tail_lines=DIAGNOSTIC_TAIL_LINES,
+    )
+
+
+def _bool_arg(value):
+    return "True" if _as_bool(value) else "False"
+
+
+def _optional_cli(flag, value):
+    if value is None:
+        return ""
+    text = str(value).strip()
+    if not text:
+        return ""
+    return f"{flag} {shlex.quote(text)}"
+
+
+def _flag_cli(flag, enabled):
+    return flag if _as_bool(enabled) else ""
+
+
+def _boolean_optional_cli(flag, enabled):
+    if _as_bool(enabled):
+        return flag
+    if flag.startswith("--"):
+        return f"--no-{flag[2:]}"
+    return f"--no-{flag}"
+
+
+def _annotation_config_specs(items):
+    specs = []
+    for index, item in enumerate(items or [], start=1):
+        if isinstance(item, dict):
+            path = item.get("path", "")
+            label = item.get("label", f"SOURCE{index}")
+            if path:
+                specs.append(f"{label}={path}")
+            continue
+        if item not in (None, ""):
+            specs.append(str(item))
+    return specs
+
+
+def _annotation_spec_path(spec):
+    if "=" in spec:
+        return spec.split("=", 1)[1]
+    return spec
+
+
+def _annotation_cli_args(flag, specs):
+    return " ".join(f"{flag} {shlex.quote(spec)}" for spec in specs)
+
+
+def _evidence_work_file(filename):
+    return os.path.join(EVIDENCE_CONFIG.get("work_dir", EVIDENCE_DEFAULTS["work_dir"]), filename)
+
+
+def _genome_prefix():
+    genome = config.get("genome", "")
+    return os.path.basename(os.fspath(genome)) if genome not in (None, "") else ""
+
+
+def _default_decision_rna_specs():
+    specs = _annotation_config_specs(MERGE_CONFIG.get("rna_transcripts", []))
+    genome_prefix = _genome_prefix()
+    if (
+        specs
+        or MERGE_MODE not in LEARNED_MERGE_MODES
+        or not RUN_EVIDENCE
+        or not genome_prefix
+    ):
+        return specs
+    return [f"RNA={_evidence_work_file(genome_prefix + '.gtf')}"]
+
+
+def _default_decision_protein_specs():
+    specs = _annotation_config_specs(MERGE_CONFIG.get("protein_alignments", []))
+    genome_prefix = _genome_prefix()
+    if (
+        specs
+        or MERGE_MODE not in LEARNED_MERGE_MODES
+        or not RUN_EVIDENCE
+        or not genome_prefix
+    ):
+        return specs
+    return [f"PROTEIN={_evidence_work_file(genome_prefix + '.palign.fixed.gff')}"]
+
+
+def _configured_input_files(*values):
+    return [value for value in values if value not in (None, "")]
+
+
+ALL_OUTPUTS = [
+    MERGED_OUTPUT,
+    MERGE_SUMMARY,
+    MERGE_PROVENANCE_TSV,
+    MERGE_RUN_MANIFEST,
+    WORKFLOW_REPORT,
+    ENVIRONMENT_REPORT,
+]
+if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY:
+    ALL_OUTPUTS.append(MERGE_DECISION_SUMMARY)
+    ALL_OUTPUTS.append(DROPPED_TRANSCRIPTS_GFF)
+if RUN_EVIDENCE:
+    ALL_OUTPUTS.extend(
+        [
+            EVIDENCE_GFF,
+            EVIDENCE_PROTEINS,
+            EVIDENCE_TRANSCRIPTS,
+            EVIDENCE_SUMMARY,
+            EVIDENCE_PSEUDOGENE_CANDIDATES,
+        ]
+    )
+if RUN_ORIONGENO_SPLICE_QC:
+    ALL_OUTPUTS.extend(
+        [
+            ORIONGENO_SPLICE_QC_SCORES,
+            ORIONGENO_SPLICE_QC_SUMMARY,
+            ORIONGENO_SPLICE_QC_ANNOTATED_GFF,
+        ]
+    )
+EVIDENCE_INPUT_FILES = _configured_input_files(
+    EVIDENCE_CONFIG.get("rnaseq_list", ""),
+    EVIDENCE_CONFIG.get("est", ""),
+    EVIDENCE_CONFIG.get("proteins", ""),
+    EVIDENCE_CONFIG.get("cds", ""),
+    EVIDENCE_CONFIG.get("swissprot", ""),
+    EVIDENCE_CONFIG.get("mito_contigs", ""),
+    EVIDENCE_CONFIG.get("extra_gff", ""),
+)
+
+MERGE_TRUSTED_ANNOTATION_SPECS = _annotation_config_specs(
+    MERGE_CONFIG.get("trusted_annotations", [])
+)
+MERGE_CANDIDATE_ANNOTATION_SPECS = _annotation_config_specs(
+    MERGE_CONFIG.get("candidate_annotations", [])
+)
+MERGE_UTR_ANNOTATION_SPECS = _annotation_config_specs(
+    MERGE_CONFIG.get("utr_annotations", [])
+)
+MERGE_DECISION_RNA_SPECS = _default_decision_rna_specs()
+MERGE_DECISION_JUNCTION_STATS_SPECS = _annotation_config_specs(
+    MERGE_CONFIG.get("rna_junction_stats", [])
+)
+MERGE_DECISION_PROTEIN_SPECS = _default_decision_protein_specs()
+MERGE_DECISION_SPLICE_QC_SCORES = MERGE_CONFIG.get("splice_qc_scores", "")
+if MERGE_MODE in LEARNED_MERGE_MODES and not MERGE_DECISION_SPLICE_QC_SCORES and RUN_ORIONGENO_SPLICE_QC:
+    MERGE_DECISION_SPLICE_QC_SCORES = ORIONGENO_SPLICE_QC_SCORES
+MERGE_EXTRA_INPUT_FILES = [
+    _annotation_spec_path(spec)
+    for spec in (
+        MERGE_TRUSTED_ANNOTATION_SPECS
+        + MERGE_CANDIDATE_ANNOTATION_SPECS
+        + MERGE_UTR_ANNOTATION_SPECS
+    )
+]
+MERGE_DECISION_INPUT_FILES = [
+    _annotation_spec_path(spec)
+    for spec in (
+        MERGE_DECISION_RNA_SPECS
+        + MERGE_DECISION_JUNCTION_STATS_SPECS
+        + MERGE_DECISION_PROTEIN_SPECS
+    )
+]
+if MERGE_DECISION_SPLICE_QC_SCORES:
+    MERGE_DECISION_INPUT_FILES.append(MERGE_DECISION_SPLICE_QC_SCORES)
+if MERGE_MODE in LEARNED_MERGE_MODES:
+    MERGE_DECISION_INPUT_FILES.extend([MERGE_MODEL, MERGE_FEATURES, MERGE_FEATURES_MANIFEST])
+MERGE_SUMMARY_ARG = ""
+if MERGE_MODE in LEARNED_MERGE_MODES:
+    MERGE_SUMMARY_ARG = _optional_cli("--decision-summary", MERGE_DECISION_SUMMARY)
+MERGE_DECISION_ARGS = ""
+if MERGE_MODE in LEARNED_MERGE_MODES:
+    MERGE_DECISION_ARGS = " ".join(
+        item
+        for item in [
+            _annotation_cli_args("--rna-transcripts", MERGE_DECISION_RNA_SPECS),
+            _optional_cli("--merge-model", MERGE_MODEL),
+            _optional_cli("--merge-features", MERGE_FEATURES),
+            _optional_cli("--merge-features-manifest", MERGE_FEATURES_MANIFEST),
+            _annotation_cli_args(
+                "--rna-junction-stats", MERGE_DECISION_JUNCTION_STATS_SPECS
+            ),
+            _annotation_cli_args("--protein-alignments", MERGE_DECISION_PROTEIN_SPECS),
+            _optional_cli("--splice-qc-scores", MERGE_DECISION_SPLICE_QC_SCORES),
+            workflow_policy_arguments(MERGE_CONFIG, MODEL_QC_CONFIG, MERGE_MANIFEST_GENOME),
+        ]
+        if item
+    )
+MERGE_EXTRA_ARGS = " ".join(
+    item
+    for item in [
+        _annotation_cli_args("--trusted-annotation", MERGE_TRUSTED_ANNOTATION_SPECS),
+        _annotation_cli_args("--candidate-annotation", MERGE_CANDIDATE_ANNOTATION_SPECS),
+        _annotation_cli_args("--utr-annotation", MERGE_UTR_ANNOTATION_SPECS),
+        MERGE_SUMMARY_ARG,
+        MERGE_DECISION_ARGS,
+    ]
+    if item
+)
+MERGE_MANIFEST_GENOME_ARG = _optional_cli(
+    "--manifest-input",
+    f"genome={MERGE_MANIFEST_GENOME}" if MERGE_MANIFEST_GENOME else "",
+)
+
+
+rule all:
+    input:
+        ALL_OUTPUTS,
+        BENCHMARK_SUMMARY,
+
+
+rule workflow_config_report:
+    output:
+        report=WORKFLOW_REPORT,
+    params:
+        resolved_config=lambda wildcards: json.dumps(config, sort_keys=True, default=os.fspath),
+    run:
+        Path(output.report).parent.mkdir(parents=True, exist_ok=True)
+        with open(output.report, "w", encoding="utf-8") as handle:
+            json.dump(build_config_report(json.loads(params.resolved_config)), handle, indent=2, sort_keys=True)
+            handle.write("\n")
+
+
+rule workflow_environment_report:
+    output:
+        report=ENVIRONMENT_REPORT,
+    params:
+        tools=ENVIRONMENT_TOOLS,
+        env_prefix=ENV_PREFIX,
+    run:
+        write_environment_report(output.report, params.tools, env_prefix=params.env_prefix)
+
+
+rule workflow_benchmark_summary:
+    input:
+        ALL_OUTPUTS,
+    output:
+        summary=BENCHMARK_SUMMARY,
+    params:
+        scan_dirs=BENCHMARK_SCAN_DIRS,
+    run:
+        write_benchmark_summary(params.scan_dirs, output.summary)
+
+
+rule workflow_failure_diagnostics:
+    output:
+        report=FAILURE_DIAGNOSTICS,
+    params:
+        log_dirs=DIAGNOSTIC_LOG_DIRS,
+        tail_lines=DIAGNOSTIC_TAIL_LINES,
+    run:
+        write_failure_diagnostics(params.log_dirs, output.report, tail_lines=params.tail_lines)
+
+
+# Decompress a gzipped genome when one was supplied (Snakefile set
+# ORIGINAL_GENOME_GZ and redirected config["genome"] to this fna target).
+if globals().get("ORIGINAL_GENOME_GZ", ""):
+
+    rule oriongeno_decompress_genome:
+        input:
+            gz=ORIGINAL_GENOME_GZ,
+        output:
+            fna=config["genome"],
+        log:
+            os.path.join(os.path.dirname(WORKFLOW_REPORT), "00_decompress_genome.log"),
+        params:
+            tmp=f"{config['genome']}.tmp",
+        shell:
+            r"""
+            mkdir -p "$(dirname {output.fna})" "$(dirname {log})"
+            set -o pipefail
+            zcat {input.gz:q} > {params.tmp:q} 2> {log:q}
+            mv {params.tmp:q} {output.fna:q}
+            test -s {output.fna:q}
+            """
+
+
+if RUN_ORIONGENO:
+
+    rule oriongeno_predict:
+        priority:
+            10,
+        input:
+            genome=config["genome"],
+            checkpoint=lambda wildcards: checkpoint_inputs(config["checkpoint"]),
+        output:
+            gff=ORIONGENO_GFF,
+        log:
+            config.get("oriongeno_log", "logs/oriongeno_predict.log"),
+        threads:
+            int(PREDICTION_CONFIG.get("threads", 4)),
+        resources:
+            mem_mb=int(PREDICTION_CONFIG.get("mem_mb", 16000)),
+            gpu=len(PREDICTION_DEVICES),
+        benchmark:
+            PREDICTION_BENCHMARK,
+        params:
+            runner=RUNNER,
+            checkpoint=config["checkpoint"],
+            devices=",".join(PREDICTION_DEVICES),
+            work_dir=PREDICTION_CONFIG.get(
+                "work_dir",
+                f"{ORIONGENO_GFF}.windows",
+            ),
+            length=PREDICTION_CONFIG.get("length", 640000),
+            flank=PREDICTION_CONFIG.get("flank", 40000),
+            batch_size=PREDICTION_CONFIG.get("batch_size", "auto"),
+            window_sizing=PREDICTION_CONFIG.get("window_sizing", "legacy"),
+            window_task_size=PREDICTION_CONFIG.get("window_task_size", 32),
+            output_gene=_bool_arg(PREDICTION_CONFIG.get("output_gene", True)),
+            output_repeat=_bool_arg(PREDICTION_CONFIG.get("output_repeat", False)),
+            gene_filter_mode=PREDICTION_CONFIG.get("gene_filter_mode", "none"),
+            hmm_decode_batch_arg=_optional_cli(
+                "--hmm-decode-batch",
+                PREDICTION_CONFIG.get("hmm_decode_batch", "auto"),
+            ),
+            species_name_arg=_optional_cli(
+                "--species-name",
+                PREDICTION_CONFIG.get("species_name"),
+            ),
+        shell:
+            r"""
+            mkdir -p "$(dirname {output.gff})" "$(dirname {log})"
+            export ORIONGENO_CPU_BUDGET={threads}
+            export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+            {params.runner:q} -m oriongeno multi \
+                --genome {input.genome:q} \
+                --output {output.gff:q} \
+                --checkpoint {params.checkpoint:q} \
+                --devices {params.devices:q} \
+                --work-dir {params.work_dir:q} \
+                --length {params.length} \
+                --flank {params.flank} \
+                --batch-size {params.batch_size} \
+                --window-sizing {params.window_sizing:q} \
+                --window-task-size {params.window_task_size} \
+                --output-gene {params.output_gene} \
+                --output-repeat {params.output_repeat} \
+                --gene-filter-mode {params.gene_filter_mode:q} \
+                {params.hmm_decode_batch_arg} \
+                {params.species_name_arg} \
+                > {log:q} 2>&1
+            """
+
+
+if RUN_EVIDENCE:
+    include: "rules/evidence.smk"
+    if (
+        MERGE_MODE in LEARNED_MERGE_MODES
+        and not MERGE_DECISION_JUNCTION_STATS_SPECS
+    ):
+        MERGE_DECISION_JUNCTION_STATS_SPECS = list(
+            globals().get("EVIDENCE_JUNCTION_STATS_SPECS", [])
+        )
+        MERGE_DECISION_INPUT_FILES.extend(
+            _annotation_spec_path(spec)
+            for spec in MERGE_DECISION_JUNCTION_STATS_SPECS
+        )
+        generated_junction_args = _annotation_cli_args(
+            "--rna-junction-stats", MERGE_DECISION_JUNCTION_STATS_SPECS
+        )
+        if generated_junction_args:
+            MERGE_DECISION_ARGS = " ".join(
+                item for item in (MERGE_DECISION_ARGS, generated_junction_args) if item
+            )
+            MERGE_EXTRA_ARGS = " ".join(
+                item for item in (MERGE_EXTRA_ARGS, generated_junction_args) if item
+            )
+
+
+if RUN_ORIONGENO_SPLICE_QC:
+    SPLICE_QC_HMM = SPLICE_QC_CONFIG.get("hmm", "")
+    if not SPLICE_QC_HMM and RUN_EVIDENCE:
+        SPLICE_QC_HMM = EVIDENCE_PWM
+    SPLICE_QC_TRAINING_INTRONS = SPLICE_QC_CONFIG.get("training_introns", "")
+    if not SPLICE_QC_TRAINING_INTRONS and RUN_EVIDENCE:
+        SPLICE_QC_TRAINING_INTRONS = EVIDENCE_NUM_INTRONS
+    SPLICE_QC_TRAINING_INTRON_COUNT = SPLICE_QC_CONFIG.get("training_intron_count", "")
+    SPLICE_QC_INPUTS = [ORIONGENO_GFF, config["genome"]]
+    if SPLICE_QC_HMM:
+        SPLICE_QC_INPUTS.append(SPLICE_QC_HMM)
+    if SPLICE_QC_TRAINING_INTRONS:
+        SPLICE_QC_INPUTS.append(SPLICE_QC_TRAINING_INTRONS)
+
+
+    rule oriongeno_prediction_splice_qc:
+        input:
+            SPLICE_QC_INPUTS
+        output:
+            scores=ORIONGENO_SPLICE_QC_SCORES,
+            summary=ORIONGENO_SPLICE_QC_SUMMARY,
+            annotated_gff=ORIONGENO_SPLICE_QC_ANNOTATED_GFF,
+        log:
+            SPLICE_QC_CONFIG.get("log", "logs/oriongeno_prediction_splice_qc.log"),
+        params:
+            gff=ORIONGENO_GFF,
+            genome=config["genome"],
+            hmm=SPLICE_QC_HMM,
+            training_introns=SPLICE_QC_TRAINING_INTRONS,
+            training_intron_count=SPLICE_QC_TRAINING_INTRON_COUNT,
+            junction_threshold=SPLICE_QC_CONFIG.get(
+                "junction_threshold",
+                EVIDENCE_CONFIG.get("junction_threshold", EVIDENCE_DEFAULTS["junction_threshold"]),
+            ),
+            high_margin=SPLICE_QC_CONFIG.get("high_margin", 4),
+        run:
+            from oriongeno.evidence_tools.prediction_splice_qc import main as splice_qc_main
+
+            args = [
+                "--gff",
+                params.gff,
+                "--genome",
+                params.genome,
+                "--scores",
+                output.scores,
+                "--summary",
+                output.summary,
+                "--annotated-gff",
+                output.annotated_gff,
+                "--junction-threshold",
+                str(params.junction_threshold),
+                "--high-margin",
+                str(params.high_margin),
+            ]
+            if params.hmm:
+                args.extend(["--hmm", params.hmm])
+            if params.training_introns:
+                args.extend(["--training-introns", params.training_introns])
+            if params.training_intron_count:
+                args.extend(["--training-intron-count", str(params.training_intron_count)])
+            splice_qc_main(args)
+            Path(log[0]).parent.mkdir(parents=True, exist_ok=True)
+            with open(log[0], "w", encoding="utf-8") as handle:
+                handle.write("OrionGeno prediction splice QC completed.\n")
+
+
+rule merge_oriongeno_evidence:
+    input:
+        oriongeno=ORIONGENO_GFF,
+        evidence=EVIDENCE_GFF,
+        extra=MERGE_EXTRA_INPUT_FILES,
+        decision=MERGE_DECISION_INPUT_FILES,
+        config_report=WORKFLOW_REPORT,
+        genome=MERGE_MANIFEST_GENOME if MERGE_MANIFEST_GENOME else [],
+    output:
+        merged=MERGED_OUTPUT,
+        summary=MERGE_SUMMARY,
+        provenance=MERGE_PROVENANCE_TSV,
+        manifest=MERGE_RUN_MANIFEST,
+        decision=MERGE_DECISION_SUMMARY if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY else [],
+    log:
+        config.get("merge_log", "logs/evidence_merge.log"),
+    benchmark:
+        MERGE_BENCHMARK,
+    params:
+        runner=RUNNER,
+        merge_mode=MERGE_MODE,
+        candidate_min_support_sources=MERGE_CANDIDATE_MIN_SUPPORT_SOURCES,
+        extra_args=MERGE_EXTRA_ARGS,
+        genome_manifest_arg=MERGE_MANIFEST_GENOME_ARG,
+    shell:
+        r"""
+        mkdir -p "$(dirname {output.merged})" "$(dirname {output.summary})" "$(dirname {output.provenance})" "$(dirname {output.manifest})" "$(dirname {log})"
+        {params.runner} -m oriongeno evidence-merge \
+            --mode {params.merge_mode:q} \
+            --oriongeno {input.oriongeno:q} \
+            --evidence {input.evidence:q} \
+            --output {output.merged:q} \
+            --summary {output.summary:q} \
+            --provenance-tsv {output.provenance:q} \
+            --run-manifest {output.manifest:q} \
+            --manifest-input resolved_config={input.config_report:q} \
+            {params.genome_manifest_arg} \
+            --candidate-min-support-sources {params.candidate_min_support_sources} \
+            {params.extra_args} \
+            > {log:q} 2>&1
+        """
+
+
+if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY:
+
+    rule oriongeno_dropped_transcripts_export:
+        input:
+            oriongeno=ORIONGENO_GFF,
+            decision=MERGE_DECISION_SUMMARY,
+        output:
+            dropped=DROPPED_TRANSCRIPTS_GFF,
+        log:
+            config.get("dropped_transcripts_log", "logs/dropped_transcripts_export.log"),
+        params:
+            runner=RUNNER,
+            gold_arg=_optional_cli("--gold", GOLD_REFERENCE_GTF),
+        shell:
+            r"""
+            mkdir -p "$(dirname {output.dropped})" "$(dirname {log})"
+            {params.runner} -m oriongeno dropped-transcripts \
+                --decision-tsv {input.decision:q} \
+                --oriongeno {input.oriongeno:q} \
+                --output {output.dropped:q} \
+                {params.gold_arg} \
+                > {log:q} 2>&1
+            """
+
+include: "rules/merge_features.smk"

@@ -1,0 +1,21 @@
+# CPU-only environment for the bundled example. Neural prediction needs the
+# full runtime documented in docs/installation.md instead.
+name: oriongeno-demo
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - pip
+  - biopython=1.85
+  - snakemake-minimal=8.18.2
+  - samtools
+  - stringtie=3.0.0
+  - miniprot=0.18
+  - gffread=0.12.9
+  - gffcompare=0.12.10
+  - diamond=2.2.0
+  - blast
+  - pip:
+      - numpy==2.2.6
+      - scikit-learn==1.7.2

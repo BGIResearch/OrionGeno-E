@@ -1,0 +1,14 @@
+# Development dependencies for OrionGeno
+# Install with: pip install -r requirements-dev.txt
+
+# Testing framework
+pytest>=8
+pytest-cov>=4.0.0
+build>=1.2
+
+# Code quality
+ruff>=0.14,<0.15
+mypy>=1.0.0
+
+# For subprocess tests
+psutil>=5.9.0

@@ -1,0 +1,15 @@
+name: oriongeno-ci
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.10
+  - pip
+  - gffread=0.12.9
+  - gffcompare=0.12.10
+  - miniprot=0.18
+  - diamond=2.2.0
+  - samtools
+  - stringtie=3.0.0
+  - blast

@@ -1,0 +1,292 @@
+# Complete public end-to-end configuration template.
+# Every canonical workflow parameter is declared below so users can configure
+# a run from this file alone. Replace input paths with files available locally.
+# Deprecated flat per-tool aliases (for example hisat2_threads) are intentionally
+# omitted; use external_evidence.tool_threads/tool_memory_mb instead.
+# All relative filesystem paths below are resolved against base_dir. Set it to
+# one absolute run directory to keep the rest of this file compact. Absolute
+# paths and remote URIs remain unchanged, so both styles can be mixed.
+# A relative base_dir is resolved from the directory where Snakemake is launched.
+base_dir: .
+env_prefix: ""
+runner: python
+# Total CPU budget used by run_workflow.sh. Direct Snakemake calls use --cores.
+# Per-job budgets below leave room for prediction and evidence to overlap.
+threads: 8
+# Set true in production/local override configs to fail early when configured
+# input files are missing. Leave false in this public template.
+validate_input_files: false
+workflow_report: logs/workflow_config.json
+environment_report: logs/workflow_environment.tsv
+environment_tools:
+  - python
+  - snakemake
+  - diamond
+  - hisat2
+  - hisat2-build
+  - samtools
+  - minimap2
+  - miniprot
+  - stringtie
+  - gffcompare
+  - gffread
+  - blastp
+  - makeblastdb
+  - snap
+  - fathom
+  - forge
+  - hmm-assembler.pl
+benchmark_summary: logs/benchmark_summary.tsv
+benchmark_scan_dirs:
+  - logs/evidence
+failure_diagnostics: logs/failure_diagnostics.md
+diagnostic_log_dirs:
+  - logs
+  - logs/evidence
+diagnostic_tail_lines: 80
+
+# Shared genome input. Required when either enable_oriongeno_prediction or
+# enable_external_evidence_run is true.
+genome: data/genome.fna
+
+# Internal end-to-end OrionGeno stage.
+# Set false when oriongeno_gff already exists.
+enable_oriongeno_prediction: true
+# Replace with the checkpoint directory used for prediction.
+checkpoint: /absolute/path/to/oriongeno_checkpoint
+oriongeno_gff: results/oriongeno/oriongeno.gff
+oriongeno_log: logs/oriongeno_predict.log
+prediction:
+  # CPU budget for all GPU workers together, independent of evidence jobs.
+  threads: 4
+  mem_mb: 16000
+  benchmark: logs/oriongeno_predict.benchmark.tsv
+  # Comma-separated GPU IDs, or "auto" to use CUDA_VISIBLE_DEVICES/nvidia-smi.
+  devices: auto
+  work_dir: work/oriongeno_multi
+  length: 640000
+  flank: 40000
+  # "auto" estimates the largest conservative model-forward batch from GPU
+  # memory and halves/retries if a real forward pass still hits CUDA OOM.
+  batch_size: auto
+  window_sizing: legacy
+  window_task_size: 32
+  # HMM Viterbi decode batch, decoupled from batch_size. On the default CPU
+  # Viterbi path, larger values group more CDS-positive chunks per call and can
+  # improve batch-level parallelism. On the GPU fallback path
+  # (ORIONGENO_HMM_CPU_VITERBI=0), larger values amortize per-step CUDA
+  # kernel-launch overhead; CUDA OOM is handled by halving and retrying.
+  # "auto" uses a conservative tuned value; 0 reuses the model-forward batch size.
+  hmm_decode_batch: auto
+  output_gene: true
+  output_repeat: false
+  # Preserve raw OrionGeno candidates for evidence integration and downstream
+  # CDS/biotype classification. Use "strict" only when prefiltered output is required.
+  gene_filter_mode: none
+  # Optional. Used only for species conditioning; it does not select a checkpoint.
+  # Use null, "", or remove the key to predict without species conditioning.
+  species_name: null
+# OrionGeno external evidence stage.
+# Set true to run the full OrionGeno external-evidence workflow from genome/RNA/protein inputs.
+# Set false when evidence_gff already exists.
+enable_external_evidence_run: true
+evidence_gff: results/evidence/oriongeno_evidence.gff
+external_evidence:
+  # OrionGeno external-evidence Python helpers are packaged under oriongeno/.
+  # External bioinformatics tools are resolved from env_prefix/bin via the runner PATH.
+  work_dir: work/evidence
+  log: logs/oriongeno_evidence.log
+  stage_log_dir: logs/evidence
+  threads: &evidence_threads 4
+  # Per-tool thread counts used by both Snakemake scheduling and tool commands.
+  # Set stringtie: 1 when byte-stable transcript assembly is required.
+  # For BAM-only input, hisat2_build/hisat2 are declared but not scheduled.
+  tool_threads:
+    hisat2_build: *evidence_threads
+    hisat2: 3
+    minimap2: 3
+    # Total sort CPUs, including its main thread; shared with the aligner.
+    samtools_sort: 1
+    stringtie: *evidence_threads
+    gffcompare: 1
+    miniprot: *evidence_threads
+    diamond: *evidence_threads
+    export: 1
+  # Optional per-tool memory requests for Snakemake scheduling, in MB.
+  # They do not change tool command-line options. Use a Snakemake profile or
+  # --resources mem_mb=... to make the scheduler enforce this limit.
+  tool_memory_mb:
+    hisat2_build: 16000
+    hisat2: 16000
+    minimap2: 16000
+    samtools_sort: 2048
+    stringtie: 8000
+    gffcompare: 4000
+    miniprot: 32000
+    diamond: 32000
+    export: 4000
+
+  # The evidence workflow requires at least one of rnaseq_list or est.
+  # RNA-seq list format:
+  #   /path/read_1.fq.gz /path/read_2.fq.gz fastq
+  #   /path/aligned.bam bam
+  #   /path/isoseq.fasta isoseq
+  rnaseq_list: data/rnaseq.list
+  est: ""
+
+  # Protein/CDS evidence. Proteins are strongly recommended for ORF retention and CDS repair.
+  proteins: data/related_species_proteins.faa
+  cds: ""
+  swissprot: ""
+  mito_contigs: ""
+  extra_gff: ""
+
+  output_gff: results/evidence/oriongeno_evidence.gff
+  output_proteins: results/evidence/oriongeno_evidence.proteins.fasta
+  output_transcripts: results/evidence/oriongeno_evidence.transcripts.fasta
+  # BLASTP similarity only nominates candidates. The subsequent defect audit
+  # authorizes transcript-specific pseudogene labels and CDS removal only for
+  # validated disabling defects; intact and unresolved candidates retain CDS.
+  pseudogene_candidates: results/evidence/oriongeno_evidence.pseudogene_candidates.tsv
+  summary: results/evidence/oriongeno_evidence.summary.json
+
+  max_intron: ""
+  ploidy: ""
+  lncrna_min_tpm: 0.5
+  min_protein_length: 75
+  splice_exon_bases: 3
+  wam_fallback_threshold: -0.5
+  functional: false
+  # Optional SNAP HMM training/prediction; disabled by default.
+  run_snap: false
+  partial: false
+  junction_threshold: 4
+  # Minimum transcript TPM/FPKM retained after short-read or mixed-read
+  # StringTie assembly. Long-read (-L) assembly does not apply this filter.
+  stringtie_min_tpm: 0.25
+  # Extra StringTie flags for low-coverage transcript recovery, e.g.
+  # "-c 0.3 -f 0.005 -j 0.5 -s 2".
+  stringtie_extra_args: ""
+  # User-supplied BAMs always run samtools quickcheck and FASTA dictionary
+  # compatibility checks before sorting. Enable this stricter option only when
+  # every genome contig must also be present in each BAM header.
+  bam_require_complete_dictionary: false
+  # Optional audit-only BAM scan. These read-level CDS-junction features do not
+  # alter the production evidence-merge score, so keep this off unless the
+  # additional junction audit table is explicitly needed.
+  junction_read_stats:
+    enabled: false
+    samtools_threads: *evidence_threads
+    unique_mapq_threshold: 20
+    high_mapq_threshold: 30
+    exclude_duplicates: true
+    include_secondary: false
+    include_supplementary: false
+
+# Optional independent PWM QC on prediction structures.
+oriongeno_splice_qc:
+  enabled: true
+  scores: logs/oriongeno_prediction_splice_scores.tsv
+  summary: logs/oriongeno_prediction_splice_score_summary.tsv
+  annotated_gff: results/oriongeno/oriongeno_prediction.splice_scored.gff
+  log: logs/oriongeno_prediction_splice_qc.log
+  hmm: ""
+  training_introns: ""
+  training_intron_count: ""
+  junction_threshold: 4
+  high_margin: 4
+
+# Coding-integrity screening and evidence-guided CDS repair for raw OrionGeno models.
+# Repair keeps the OrionGeno exon/intron model and identity, transplants CDS only
+# from a compatible coding-QC-passing evidence transcript, then validates it again.
+# Remaining failures can still be classified/replaced or removed conservatively.
+oriongeno_model_qc:
+  # Automatically enabled for Linear/Nonlinear. Original preserves structures.
+  enabled: false
+  min_cds_nt: 61
+  require_start_codon: true
+  require_stop_codon: true
+  repair_with_evidence: true
+  drop_unrepaired: true
+  replacement_min_overlap: 0.8
+
+# Final evidence-guided locus merge.
+merged_output: results/oriongeno_evidence.merged.gff
+merge_summary: results/oriongeno_evidence.merged.summary.json
+merge_log: logs/evidence_merge.log
+# Linear/Nonlinear only: OrionGeno-sourced transcripts with action=drop in the
+# decision table, exported as a standalone GFF3 for review. Same-CDS duplicates
+# removed during deduplication are excluded. Regenerated on every learned-mode run.
+dropped_transcripts_gff: results/oriongeno_evidence.merged.gff.dropped_transcripts.gff3
+dropped_transcripts_log: logs/dropped_transcripts_export.log
+# Optional evaluation input: a gold-standard GTF for the same genome. When
+# set, each dropped transcript above is tagged with a gold_status attribute
+# showing how much of its splice structure is present in the reference.
+gold_reference_gtf: ""
+evidence_merge:
+  # Original retains both inputs with same-CDS UTR replacement.
+  # Linear = fitted logistic regression; Nonlinear = fitted gradient boosting.
+  # Learned modes automatically prepare features and enable coding QC.
+  mode: Nonlinear
+  # Empty uses the packaged model for the selected mode.
+  merge_model: ""
+  # Empty prepares the table from this run's evidence products.
+  merge_features: ""
+  # Empty resolves to completion.json beside merge_features.
+  merge_features_manifest: ""
+  feature_work_dir: work/merge_features
+  candidate_min_support_sources: 2
+  decision_summary: ""
+  # All merge modes emit a normalized transcript provenance registry and a
+  # SHA-256 run manifest. Empty values use paths derived from merged_output.
+  provenance_tsv: ""
+  run_manifest: ""
+  decision_min_score: 2.0
+  # Decision-score components. These values are passed through Snakemake to
+  # the frozen score feature and shared structural policy. Do not change these
+  # for a fitted model without regenerating features and validating its calibration.
+  trusted_prior: 0.5
+  rna_span_bonus: 0.5
+  rna_full_splice_bonus: 2.0
+  rna_partial_splice_max_bonus: 1.0
+  protein_exact_cds_bonus: 2.0
+  protein_partial_intron_max_bonus: 1.0
+  cross_source_exact_cds_bonus: 1.0
+  utr_bonus: 0.5
+  splice_high_bonus: 1.5
+  splice_medium_bonus: 0.5
+  splice_low_penalty: -2.0
+  splice_unscored_penalty: -1.0
+  # Candidate transcripts must either have exact CDS support from at least
+  # candidate_min_support_sources, or complete RNA splice support across at
+  # least candidate_rna_min_introns introns. This prevents broad RNA spans or
+  # a single shared protein intron from admitting weak alternative structures.
+  # This handles external candidates; eligible OrionGeno-only CDS use the learned probability.
+  candidate_rna_min_introns: 2
+  # OrionGeno splice-QC hard gate (drops 'low' confidence model transcripts).
+  splice_hard_drop_low: true
+  # Full RNA splice-junction support can rescue a low splice-QC hard drop.
+  # Generic RNA span overlap still only contributes to the decision score.
+  rna_splice_rescues_low: true
+  # Useful only when decision_min_score is stricter than the default 2.0. At the
+  # default, trusted_prior + splice_high_bonus already reaches the threshold.
+  model_splice_rescues_low: false
+  # These fixed rules handle noneditable/shared structures. Learned admission
+  # precedes manual score gates for eligible CDS; single-exon models have no bypass.
+  # Each item can be either "LABEL=/path/to/file.gtf" or a mapping:
+  #   - label: ANNOTATION_A
+  #     path: /path/to/annotation_a.gtf
+  trusted_annotations: []
+  candidate_annotations: []
+  utr_annotations: []
+  # Linear/Nonlinear raw evidence. Leave these empty when enable_external_evidence_run
+  # is true to use the workflow-generated defaults:
+  #   RNA=<external_evidence.work_dir>/<basename(genome)>.gtf
+  #   PROTEIN=<external_evidence.work_dir>/<basename(genome)>.palign.fixed.gff
+  #   splice_qc_scores=<oriongeno_splice_qc.scores>
+  rna_transcripts: []
+  # Optional precomputed LABEL=PATH junction stats. When empty, generated per-BAM
+  # stats are used only if external_evidence.junction_read_stats.enabled is true.
+  rna_junction_stats: []
+  protein_alignments: []
+  splice_qc_scores: ""

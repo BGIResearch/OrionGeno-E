@@ -1,0 +1,11 @@
+# Conservative profile for running OrionGeno on a prepared local shell.
+# It assumes the software environment is already active and keeps runtime policy
+# outside the Snakefile.
+cores: 32
+jobs: 32
+latency-wait: 120
+restart-times: 1
+rerun-incomplete: true
+keep-going: true
+printshellcmds: true
+show-failed-logs: true

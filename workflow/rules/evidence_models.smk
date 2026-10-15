@@ -1,0 +1,6 @@
+include: "evidence_model_protein_cds.smk"
+include: "evidence_model_orientation.smk"
+include: "evidence_model_splice_filtering.smk"
+include: "evidence_model_post_splice_orfs.smk"
+include: "evidence_model_final.smk"
+include: "evidence_model_ab_initio.smk"

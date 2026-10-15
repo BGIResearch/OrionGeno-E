@@ -1,0 +1,6 @@
+# CPU-only CI; model weights and compiled GPU extensions are not required.
+numpy==2.2.6
+numba==0.65.1
+snakemake==7.32.4
+# Snakemake 7 uses the pre-3.x PuLP solver discovery API.
+pulp==2.7.0

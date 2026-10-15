@@ -1,0 +1,53 @@
+{
+  "species": "Arabidopsis thaliana",
+  "assembly": "GCF_000001735.4",
+  "region": "NC_003070.9:1-200000",
+  "genome_bases": 200000,
+  "rna_accession": "SRR10161355",
+  "alignment_records": 20000,
+  "rna_templates": 10000,
+  "protein_records": 737,
+  "prediction_genes": 59,
+  "source_files": {
+    "genome": {
+      "sha256": "76767ddf7fc2b6e2e070fd84c3857da3c4e72223f7ae31e606092a212242bef5"
+    },
+    "proteins": {
+      "sha256": "d7261d6d4628141caf97c6ae53361de7af97b61619551670a6ae1c0e44170499"
+    },
+    "protein_alignments": {
+      "sha256": "19610b390a4c9d6f8812931464e9daa915aa59177f58f167b4d1ec4880f88c5e"
+    },
+    "predictions": {
+      "sha256": "28f5a6d1f8eee72fc6bb50499e5a7ff84f11739e2132f2c57c29428dfeed2ba4"
+    }
+  },
+  "selection": {
+    "bam": "Primary pairs; MAPQ >= 20; both records fully contained; at most 10000 templates selected by SHA-256(query name). Single-contig header; source program paths and alternate alignment tags removed. Coordinates unchanged.",
+    "proteins": "Homologs with fully contained miniprot gene spans in the existing 500k-protein alignment; selected from the corresponding protein pool.",
+    "prediction": "Existing OrionGeno predictions; only fully contained gene hierarchies.",
+    "purpose": "Installation and workflow smoke test, not accuracy evaluation."
+  },
+  "files": {
+    "genome.fna": {
+      "bytes": 202513,
+      "sha256": "745c342f02b663704b4ad4dd512a5acbb73ead827e0956d6da675282956351e1"
+    },
+    "oriongeno.gff3": {
+      "bytes": 68029,
+      "sha256": "e9e31e93cf608379938b2070ab14152940d31df925ca2a971b627a8597c81223"
+    },
+    "proteins.faa": {
+      "bytes": 380400,
+      "sha256": "9feb737b0c870dce56070bec9d4a9019c94fe12e6f50ca6c91f22c4d00b984c0"
+    },
+    "rnaseq.bam": {
+      "bytes": 950388,
+      "sha256": "c2ce8ac0a7ba8cbccfa1d99c6d28470189b580c8cfc4cfb03c4af4326557dd82"
+    },
+    "rnaseq.bam.bai": {
+      "bytes": 424,
+      "sha256": "1e36adcda4e4ca758f618e5a1975c7964d78128f4400217ab457a5e458ee5f8e"
+    }
+  }
+}

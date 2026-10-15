@@ -1,0 +1,35 @@
+name: oriongeno
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  - python=3.10.18
+  - pip
+  - biopython=1.85
+  - blast
+  - diamond
+  - gffcompare=0.12.10
+  - gffread=0.12.9
+  - hisat2
+  - minimap2
+  - miniprot
+  - samtools
+  - snap
+  - snakemake-minimal
+  - stringtie=3.0.0
+  - transdecoder
+  - wget
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cu126
+      - numpy==2.2.6
+      - einops==0.8.1
+      - typing_extensions>=4.12
+      - torch==2.7.0+cu126
+      - transformers==4.57.3
+      - tokenizers==0.22.2
+      - huggingface_hub==0.34.4
+      - safetensors==0.5.3
+      - triton==3.3.0
+      - tqdm>=4.66
+      - scikit-learn==1.7.2

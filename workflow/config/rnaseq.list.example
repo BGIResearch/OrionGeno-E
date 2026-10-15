@@ -1,0 +1,8 @@
+# Paired-end FASTQ
+/path/to/sample_1.fastq.gz /path/to/sample_2.fastq.gz fastq
+
+# Existing alignment
+/path/to/sample.bam bam
+
+# Long-read transcript FASTA
+/path/to/isoseq_transcripts.fasta isoseq

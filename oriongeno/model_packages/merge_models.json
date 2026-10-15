@@ -1,0 +1,14 @@
+{
+  "purpose": "Packaged merge assets",
+  "sklearn_version": "1.7.2",
+  "models": {
+    "Linear": {
+      "file": "merge_linear.pkl",
+      "sha256": "f25643828f97bf28c3c3b26877528bbf49a41835e148d698504c4c28c7847444"
+    },
+    "Nonlinear": {
+      "file": "merge_nonlinear.pkl",
+      "sha256": "f8b1cdb246c99c3371d78e16e2495fab642708f826f4b1ee0590b0676d6a5bef"
+    }
+  }
+}

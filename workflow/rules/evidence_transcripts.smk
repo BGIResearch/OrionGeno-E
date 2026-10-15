@@ -1,0 +1,7 @@
+include: "evidence_transcript_manifest_index.smk"
+include: "evidence_transcript_short_alignments.smk"
+include: "evidence_transcript_long_est_alignments.smk"
+include: "evidence_junction_read_stats.smk"
+include: "evidence_junction_training.smk"
+include: "evidence_transcript_assembly.smk"
+include: "evidence_transcript_merge.smk"

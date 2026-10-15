@@ -1,0 +1,18 @@
+# OrionGeno-E documentation
+
+Start with the [project quick start](../README.md).
+
+| Task | Guide |
+| --- | --- |
+| Understand the annotation stages | [Pipeline overview](pipeline-overview.md) |
+| Set up the runtime | [Installation](installation.md) |
+| Try bundled genome, BAM, and proteins | [Small demo](../examples/bam_protein/README.md) |
+| Provide a checkpoint or merge model | [Model inputs](model-inputs.md) |
+| Prepare FASTA, RNA manifests, or annotations | [Input formats](input-formats.md) |
+| Configure, run, resume, or reuse stages | [Workflow guide](../workflow/README.md) |
+| Adjust prediction and evidence settings | [Parameter guide](oriongeno-parameter-guide.md) |
+| Select a merge mode | [Evidence merge guide](evidence-merge-guide.md) |
+| Interpret annotations and tables | [Output reference](outputs.md) |
+| Assess an annotation | [Annotation assessment](assessment.md) |
+| View benchmark results | [Benchmark](benchmark.md) |
+| Run development checks | [Tests](../tests/README.md) |

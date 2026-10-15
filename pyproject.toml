@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oriongeno"
+description = "OrionGeno-E: end-to-end genome annotation (prediction + evidence merge)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "LicenseRef-OrionGeno-NonCommercial-Bioconda"
+license-files = ["LICENSE"]
+dynamic = ["version"]
+# Conservative runtime dependencies: only pure-PyPI packages that install
+# without compilation are listed here. torch is intentionally omitted because
+# the validated build is `torch==2.7.0+cu126`, whose local version label does
+# not exist on the default PyPI index and would break a clean `pip install .`.
+# The native Mamba extensions (mamba-ssm, causal-conv1d) require compilation and
+# are likewise excluded. Install torch and the native wheels first via
+# environment.min.yml and requirements.native-cu126.txt, then `pip install .`.
+dependencies = [
+    "numpy>=2.2,<3",
+    "biopython>=1.85",
+    "einops>=0.8",
+    "typing_extensions>=4.12",
+    "transformers>=4.57,<5",
+    "tokenizers>=0.22,<0.23",
+    "huggingface_hub>=0.34",
+    "safetensors>=0.5",
+    "tqdm>=4.66",
+]
+
+[project.scripts]
+oriongeno = "oriongeno.cli:main"
+
+[project.optional-dependencies]
+merge = ["scikit-learn==1.7.2"]
+dev = [
+    "scikit-learn==1.7.2",
+    "build>=1.2",
+    "pytest>=8",
+    "ruff>=0.14,<0.15",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "oriongeno.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["oriongeno*"]
+
+[tool.setuptools.package-data]
+"oriongeno.model_packages" = ["*.pkl", "*.json"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+# Keep the initial gate focused on correctness errors. Formatting and broader
+# style rules can be adopted incrementally without creating a noisy rewrite.
+select = ["E4", "E7", "E9", "F"]

@@ -1,0 +1,213 @@
+# Run the annotation workflow
+
+The Snakemake workflow connects sequence prediction, external evidence, optional
+prediction QC, and final annotation merging. Run commands from the repository root.
+
+## Configure and launch
+
+Install the [runtime](../docs/installation.md), prepare your
+[inputs](../docs/input-formats.md), and copy the minimal configuration:
+
+```bash
+cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.local.yaml
+```
+
+Set the genome, checkpoint, RNA manifest, and protein paths in the local file:
+
+```yaml
+base_dir: outputs
+validate_input_files: true
+genome: /absolute/path/genome.fna
+checkpoint: /absolute/path/oriongeno_checkpoint
+external_evidence:
+  rnaseq_list: /absolute/path/rnaseq.list
+  proteins: /absolute/path/proteins.faa
+```
+
+The Snakefile loads [config/evidence_merge.yaml](config/evidence_merge.yaml) as its
+complete defaults. Omitted keys inherit those defaults. Relative paths resolve
+against `base_dir`; a relative `base_dir` resolves from the launch directory.
+Use a different `base_dir` for each independent run.
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 -n
+
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8
+```
+
+The `-n` command constructs the job graph without running annotation tools. Keep
+`validate_input_files: true` to check configured input files early.
+
+Alternatively, the single-node wrapper loads the local override when present:
+
+```bash
+cd workflow
+bash run_workflow.sh
+```
+
+The wrapper changes to `workflow/` before launching Snakemake, so a relative
+`base_dir: outputs` writes to `workflow/outputs/`. Set an absolute `base_dir`
+in the local configuration to share the same run directory between wrapper and
+repository-root invocations.
+
+## Reuse annotations
+
+Disable each completed branch and supply its existing annotation:
+
+```yaml
+enable_oriongeno_prediction: false
+oriongeno_gff: /absolute/path/oriongeno.gff3
+enable_external_evidence_run: false
+evidence_gff: /absolute/path/evidence.gff3
+```
+
+For a merge-only run without prepared features, select Original explicitly and
+disable independent splice QC:
+
+```yaml
+evidence_merge:
+  mode: Original
+oriongeno_splice_qc:
+  enabled: false
+```
+
+For learned merges, provide a matching feature table and completion manifest,
+the genome for coding QC, and the same RNA, protein, and splice-support inputs
+used to prepare the table. If independent splice QC remains enabled without
+evidence generation, supply its required model/training inputs. See the
+[merge guide](../docs/evidence-merge-guide.md).
+
+## Select a merge mode
+
+Nonlinear is the default. Its packaged model and feature preparation are automatic.
+To set the mode explicitly:
+
+```yaml
+evidence_merge:
+  mode: Nonlinear  # default; Linear and Original are also available
+```
+
+The workflow selects the corresponding packaged model, enables coding QC, and
+prepares the feature table and completion manifest from its evidence products.
+Automatic preparation requires both `enable_external_evidence_run: true` and
+`oriongeno_splice_qc.enabled: true`.
+Generated files are stored under `evidence_merge.feature_work_dir`, defaulting to
+`work/merge_features` beneath `base_dir`. No reference annotation is required for the merge run.
+
+Advanced users may override `merge_model`, `merge_features`, and
+`merge_features_manifest` to reuse separately prepared assets. When the external
+evidence branch is disabled, an explicit matching feature table is required.
+
+## Resources
+
+- `--cores` limits the total CPUs available to a direct Snakemake invocation.
+- `external_evidence.tool_threads` configures individual tool thread requests.
+- `external_evidence.tool_memory_mb` supplies scheduling requests; use
+  `--resources mem_mb=64000` or a profile to set an overall memory limit.
+- `prediction.devices` accepts `auto` or a comma-separated GPU list.
+- `prediction.threads` (default 4) sets the combined CPU budget for prediction
+  workers. The allocated value is passed as `ORIONGENO_CPU_BUDGET`; BLAS/OpenMP
+  pools use one thread to avoid multiplying Snakemake's thread setting in each
+  GPU process. Explicit `ORIONGENO_*` thread overrides still take precedence.
+- `prediction.mem_mb` (default 16000) declares host memory, not GPU memory.
+  The `gpu` resource counts the selected devices; use `--resources gpu=1` with
+  `prediction.devices: "0"` for one GPU. This is a scheduling limit, not GPU
+  assignment. For remote executors select devices appropriate to that worker;
+  `auto` resolves visible devices on the host loading the workflow.
+- `prediction.batch_size: auto` estimates a model-forward batch and reduces it
+  on CUDA out-of-memory errors. A fixed smaller batch can reduce memory use.
+- `env_prefix` optionally locates tool executables in a separate environment.
+
+The default 8-core layout reserves 4 CPUs per prediction job and at most 4 for
+each major evidence job: index construction, protein alignment, and assembly use
+4; RNA alignment uses 3 plus 1 for sorting. Prediction has higher scheduling
+priority so CPU-only jobs do not occupy all eight slots before it starts. For one
+GPU, use `prediction.devices: "0"` and
+`--cores 8 --resources mem_mb=64000 gpu=1`. Both branches can then run concurrently.
+Insufficient memory, fewer cores, or larger explicit per-tool overrides can still
+serialize them. The launcher derives its total cores from top-level `threads`,
+independently of `external_evidence.threads`; an explicit `--cores` overrides it.
+
+Short-read and long-read alignments now stream SAM directly into `samtools sort`,
+avoiding a complete unsorted BAM write/read. Their thread and memory requests
+are the **sum** of the simultaneous tools. When Snakemake reduces a job's CPUs,
+the aligner and sorter share that allocation; the sort setting includes its
+main thread (`samtools -@` receives one less). With only one allocated CPU, the
+two serial processes time-share it. EST filtering retains its required input BAM.
+Changing the allocated aligner threads can affect HISAT2 alignments and downstream
+assembly; keep the effective aligner count and StringTie threads fixed when
+comparing annotations. Streaming alone preserved all alignment records and GTF
+features in the paired-read regression with matched aligner threads.
+
+HISAT2 index construction uses the allocated threads and stages a complete build
+in a temporary directory. All eight components are declared outputs and direct
+inputs of the alignment rules. When resumed mapping needs a missing component,
+Snakemake rebuilds the index automatically; an old `align-build.success` file is
+ignored. Completed downstream results can still be reused without recreating
+unused intermediates. A short checkpoint after genome decompression records the
+index format in `<genome>.hst.format.txt`: FASTA byte size below 2**32 safely
+selects `.ht2`, otherwise construction explicitly uses `--large-index` / `.ht2l`.
+This determines the required filenames before building, without scanning the
+whole FASTA. The first run after this dependency change may rebuild old indexes.
+Alignment rules also check that every component is nonempty; this is not a full
+index-content integrity check.
+
+`prediction.window_sizing` accepts `legacy` (default), `compact-short`, or
+`compact`; `prediction.window_task_size` defaults to 32. Reduced padding can
+change model predictions. Repeat output remains disabled by default.
+
+Setting `threads` alone in a small override does not rewrite every per-tool value
+inherited from the complete YAML. Set the required `tool_threads` entries explicitly
+when changing resource allocations. See [prediction parameters](../docs/oriongeno-parameter-guide.md)
+for GPU visibility and memory controls.
+
+The ineffective YAML keys `external_evidence.debug` and `.verbose` have been
+removed and are rejected even when set to false. For direct Snakemake execution,
+use `--keep-incomplete` and `--printshellcmds`. The evidence CLI retains `--debug`
+and `--verbose`, which translate to these functioning Snakemake options without
+writing unused fields into its generated configuration.
+
+Pseudogene labeling now waits for the candidate defect audit. Single-exon
+similarity to a multi-exon gene only nominates a candidate: intact CDS retain
+their coding features, ambiguous or conflicting evidence remains for review,
+and CDS removal requires validated internal-stop or protein-genome alignment
+defects. Labels apply to the audited transcript; sibling isoforms are preserved,
+and a gene becomes pseudogenic only when all its transcripts are labeled.
+The audit TSV records `label_decision` and `label_decision_reason`. The standalone
+`evidence-inline label-pseudogenes` helper requires `--defects` for the same policy.
+The audit reads the existing miniprot output and genome; it does not launch a new
+genome alignment. Its runtime is recorded in `12b_pseudogene_defects.benchmark.tsv`.
+Resuming after this update rebuilds labels from the original loci GFF, so CDS
+removed by the old homology-only rule can be restored.
+
+## Resume and inspect failures
+
+Rerun the same Snakemake command after correcting a failure. Snakemake reuses
+completed jobs whose inputs and configuration remain current. Add
+`--rerun-incomplete` when an interrupted job left incomplete outputs. The wrapper
+uses the [local profile](profiles/local/config.yaml) for resumption settings.
+Prediction tracks `config.json` and the selected weight file or indexed shards,
+so replacing these files in the same checkpoint directory invalidates its output.
+The configuration report tracks resolved configuration values, including command-line
+overrides. Changing values refreshes the report and dependent merge provenance;
+reformatting or reordering an otherwise identical configuration does not. Keep
+Snakemake's default `params` rerun trigger enabled for this behavior. These report
+updates do not by themselves rebuild indexes or rerun upstream alignments.
+
+Check `logs/failure_diagnostics.md`, individual rule logs under `logs/`, and
+`logs/workflow_environment.tsv` to identify missing tools or failed inputs.
+Paths are relative to `base_dir`. Preserve the run configuration and logs with
+your annotation.
+
+The default target generates `logs/benchmark_summary.tsv` after all requested
+annotation products complete, including prediction and merge timings. Nested
+scan directories are deduplicated. A partial run targeting an intermediate file
+does not generate the final summary; existing benchmark TSVs remain available.
+
+## Outputs
+
+The main result is `results/oriongeno_evidence.merged.gff` beneath `base_dir`.
+See the [output reference](../docs/outputs.md) for sequence exports, provenance,
+merge decisions, and run manifests.

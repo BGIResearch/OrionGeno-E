@@ -1,0 +1,18 @@
+# Minimal end-to-end configuration overlay.
+#
+# workflow/Snakefile always loads evidence_merge.yaml first. This file only
+# replaces the four machine/dataset-specific inputs; every algorithm, resource,
+# output, splice-rescue, and evidence-merge default is inherited from the
+# complete template. Activate the OrionGeno environment before running.
+# The default merge mode is Nonlinear; model and feature preparation are automatic.
+
+# Relative outputs are placed under <repository>/outputs by default.
+base_dir: outputs
+validate_input_files: true
+
+# Replace these four paths, then the configuration is ready to run.
+genome: /absolute/path/to/genome.fna
+checkpoint: /absolute/path/to/oriongeno_checkpoint
+external_evidence:
+  rnaseq_list: /absolute/path/to/oriongeno_evidence_rnaseq.list
+  proteins: /absolute/path/to/related_species_proteins.faa
