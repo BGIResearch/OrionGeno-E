@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 
 from ...annotation_io import parse_attributes
 from ..cds_core import finalize_annotated_transcript, load_protein_cds
+from ..gff_annotation_tools import iter_raw_protein_alignment_quality
+from .domain_evidence import verify_domain_protein_sequence
 from .models import (
     CombineState,
 )
@@ -20,6 +23,78 @@ def load_protein_cds_into_state(lines: Iterable[str], state: CombineState) -> No
     state.protein_cds.update(index.cds_lines)
     state.protein_start.update(index.starts)
     state.protein_end.update(index.ends)
+
+
+def _catalog_target_matches(protein_id: str, record: str, target: str, seqid: str) -> bool:
+    attributes = parse_attributes(record.split("\t")[8])
+    explicit = attributes.get("Target", "").split()
+    if explicit:
+        return explicit[0] == target
+    if attributes.get("protein_id"):
+        return attributes["protein_id"] == target
+    if protein_id == target:
+        return True
+    prefix = f"{target}:{seqid.replace(';', '_')}:"
+    return protein_id.startswith(prefix) and re.fullmatch(r"\d+(?:\.5)?", protein_id[len(prefix):]) is not None
+
+
+def load_raw_protein_alignment_quality(
+    lines: Iterable[str], state: CombineState, *, source: str = "<memory>"
+) -> None:
+    catalog = {}
+    for protein_id, cds_lines in state.protein_cds.items():
+        record = state.protein.get(protein_id, "").split("\t")
+        if len(record) < 9:
+            continue
+        cds_fields = [line.split("\t") for line in cds_lines]
+        if not cds_fields or any(len(fields) < 9 or fields[0] != record[0] or fields[6] != record[6] for fields in cds_fields):
+            continue
+        chain = tuple(sorted((int(fields[3]), int(fields[4])) for fields in cds_fields))
+        catalog.setdefault((record[0], record[6], chain), []).append(protein_id)
+    matched = 0
+    for raw in iter_raw_protein_alignment_quality(lines, source=source):
+        candidates = catalog.get((raw.seqid, raw.strand, raw.cds_coords), ())
+        for protein_id in candidates:
+            if not _catalog_target_matches(protein_id, state.protein[protein_id], raw.target, raw.seqid):
+                continue
+            metadata = dict(raw.metadata)
+            metadata.update({
+                "match_status": "exact_target_seqid_strand_cds_chain",
+                "target": raw.target, "seqid": raw.seqid, "strand": raw.strand,
+                "cds_coords": raw.cds_coords, "raw_cds_phases": raw.cds_phases,
+                "catalog_cds_phases": tuple(fields[7] for fields in sorted((line.split("\t") for line in state.protein_cds[protein_id]), key=lambda fields: (int(fields[3]), int(fields[4])))),
+            })
+            provenance = {key: metadata[key] for key in ("source", "raw_line", "raw_alignment_id", "raw_target")}
+            previous = state.protein_alignment_quality.get(protein_id)
+            if previous is not None:
+                metadata["provenance"] = list(previous.get("provenance", [])) + [provenance]
+                metric_keys = ("conservative_identity", "query_coverage", "frameshifts", "stops")
+                detail_conflict = any(
+                    (previous.get("paf") or {}).get(key) != (metadata.get("paf") or {}).get(key)
+                    for key in ("cg", "cs")
+                )
+                if any(previous.get(key) != metadata[key] for key in metric_keys) or detail_conflict or previous.get("match_status") == "conflicting_raw_quality":
+                    metadata["raw_quality_alternatives"] = list(previous.get("raw_quality_alternatives", [{key: previous.get(key) for key in metric_keys}])) + [{key: metadata[key] for key in metric_keys}]
+                    for key in metric_keys:
+                        known = [value for value in (previous.get(key), metadata[key]) if value is not None]
+                        metadata[key] = max(known) if key in ("frameshifts", "stops") and known else None
+                    metadata["quality_status"] = "defective" if any(metadata[key] is not None and metadata[key] > 0 for key in ("frameshifts", "stops")) else "unknown"
+                    metadata["eligibility"] = "ineligible" if metadata["quality_status"] == "defective" else "unknown"
+                    metadata["match_status"] = "conflicting_raw_quality"
+                    metadata["fail_reasons"] = ["conflicting_raw_quality"]
+                    metadata["missing_fields"] = [key for key in metric_keys if metadata[key] is None]
+                    metadata["global_quality_status"] = "unknown"
+                    metadata["defect_status"] = (
+                        "defective" if any(metadata[key] is not None and metadata[key] > 0 for key in ("frameshifts", "stops"))
+                        else "clear" if all(metadata[key] == 0 for key in ("frameshifts", "stops"))
+                        else "unknown"
+                    )
+            else:
+                metadata["provenance"] = [provenance]
+                matched += 1
+            state.protein_alignment_quality[protein_id] = metadata
+            state.protein_alignment_layers.pop(protein_id, None)
+    state.stdout.append(f"DEBUG raw protein alignment quality source={source} matched_catalog_models={matched}\n")
 
 
 def load_loci(lines: Iterable[str] | None, state: CombineState) -> None:
@@ -57,6 +132,23 @@ def _finalize_annotated_transcript(
     transcript_ori: str,
     final_record: bool,
 ) -> None:
+    if (
+        transcript_id in state.transcript
+        and state.transcript_source.get(transcript_id) == "StringTie"
+        and state.transcript_class.get(transcript_id) != "NA"
+        and exons
+    ):
+        original_name = state.original_transcript_name.get(transcript_id, "")
+        if not any(
+            identifier.endswith("_EXTERNAL")
+            for identifier in (transcript_id, original_name)
+        ):
+            record = state.transcript[transcript_id]
+            attributes = parse_attributes(record.split("\t")[8])
+            locus = state.reassign_locus.get(
+                transcript_id, attributes.get("xloc", attributes.get("geneID", ""))
+            )
+            state.coding_rna_originals[transcript_id] = (record, list(exons), locus)
     finalize_annotated_transcript(
         transcript_id,
         exons,
@@ -166,11 +258,19 @@ def load_genome_into_state(lines: Iterable[str], state: CombineState) -> None:
 def load_protein_functions(lines: Iterable[str] | None, state: CombineState) -> None:
     if lines is None:
         return
+    target = ""
+    sequence = []
     for raw_line in lines:
         line = raw_line.rstrip("\n")
         if not line.startswith(">"):
+            if target in state.protein_domain_evidence:
+                sequence.append(line.strip())
             continue
+        if target in state.protein_domain_evidence:
+            verify_domain_protein_sequence(state, target, "".join(sequence))
         parts = line[1:].split()
+        target = parts[0] if parts else ""
+        sequence = []
         if len(parts) > 1:
             note = (
                 "_".join(parts[1:])
@@ -180,6 +280,8 @@ def load_protein_functions(lines: Iterable[str] | None, state: CombineState) -> 
                 .replace("&", "_")
             )
             state.protein_func[parts[0]] = note
+    if target in state.protein_domain_evidence:
+        verify_domain_protein_sequence(state, target, "".join(sequence))
 
 
 def load_transdecoder(lines: Iterable[str] | None, state: CombineState) -> None:

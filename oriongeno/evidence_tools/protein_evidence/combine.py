@@ -5,12 +5,15 @@ from __future__ import annotations
 import argparse
 import bz2
 import gzip
+import json
 import sys
 from collections.abc import Iterable
 from pathlib import Path
 from typing import TextIO
 
 from ..config import STANDALONE_COMBINE_LNCRNA_TPM
+from .candidate_retry import retry_failed_coding_transcripts
+from .domain_evidence import load_protein_domain_evidence
 from .coding import (
     process_coding_transcripts,
 )
@@ -26,6 +29,7 @@ from .loading import (
     load_names,
     load_protein_cds_into_state,
     load_protein_functions,
+    load_raw_protein_alignment_quality,
     load_pwms,
     load_transdecoder,
 )
@@ -38,6 +42,27 @@ from .output import (
     output_lnc_loci,
     output_unused_proteins,
 )
+from .records import append_key_string
+
+
+def restore_failed_coding_rna(state: CombineState) -> None:
+    for transcript_id, (record, exons, locus) in state.coding_rna_originals.items():
+        if state.transcript_class.get(transcript_id) != "NA":
+            continue
+        state.transcript_u[transcript_id] = record
+        state.transcript_gff_u[transcript_id] = list(exons)
+        if transcript_id not in state.transcripts_only_loci.get(locus, "").split():
+            append_key_string(state.transcripts_only_loci, locus, transcript_id)
+        coding_members = state.transcripts_cds_loci.get(locus, "").split()
+        retained = [member for member in coding_members if member != transcript_id]
+        if retained:
+            state.transcripts_cds_loci[locus] = " ".join(retained) + " "
+        else:
+            state.transcripts_cds_loci.pop(locus, None)
+        state.stdout.append(
+            f"DEBUG coding RNA fallback transcript {transcript_id} locus {locus} "
+            "reason failed_cds_validation; restored original RNA structure\n"
+        )
 
 
 def combine_gene_protein_gff_lines(
@@ -55,6 +80,8 @@ def combine_gene_protein_gff_lines(
     final_pass: bool = False,
     output_partial: int = 0,
     lncRNA_TPM: float = STANDALONE_COMBINE_LNCRNA_TPM,
+    raw_protein_alignment_sources: Iterable[tuple[str, Iterable[str]]] | None = None,
+    protein_domain_evidence_sources: Iterable[tuple[str, dict]] | None = None,
 ) -> CombineResult:
     state = CombineState(
         ext_length=ext_length,
@@ -65,6 +92,10 @@ def combine_gene_protein_gff_lines(
         lncRNA_TPM=lncRNA_TPM,
     )
     load_protein_cds_into_state(protein_gff_lines, state)
+    for source, alignment_lines in raw_protein_alignment_sources or ():
+        load_raw_protein_alignment_quality(alignment_lines, state, source=source)
+    for source, payload in protein_domain_evidence_sources or ():
+        load_protein_domain_evidence(payload, state, source=source)
     load_loci(loci_lines, state)
     load_names(names_lines, state)
     load_annotated(annotated_gff_lines, state)
@@ -77,7 +108,16 @@ def combine_gene_protein_gff_lines(
     build_transcript_sequences(state)
     build_start_pwm(state)
     process_coding_transcripts(state)
-    result = CombineResult(stdout=state.stdout)
+    if state.final_pass:
+        retry_failed_coding_transcripts(state)
+    restore_failed_coding_rna(state)
+    result = CombineResult(
+        stdout=state.stdout,
+        coding_retry_report="".join(
+            json.dumps({"transcript_id": transcript_id, **decision}, sort_keys=True) + "\n"
+            for transcript_id, decision in sorted(state.coding_failures.items())
+        ),
+    )
     output_coding_loci(state, result)
     output_lnc_loci(state, result)
     output_unused_proteins(state, result)
@@ -106,7 +146,15 @@ def combine_gene_protein_gff_main(
     parser.add_argument("--genome", required=True)
     parser.add_argument("--transdecoder", default="output.fixed_cds.txt")
     parser.add_argument("--proteins", default="")
+    parser.add_argument(
+        "--raw-protein-alignments", action="append", default=[],
+        help="Existing raw miniprot GFF/PAF quality source; repeat for multiple inputs.",
+    )
     parser.add_argument("--pwms")
+    parser.add_argument(
+        "--protein-domain-evidence", action="append", default=[],
+        help="Offline schema-v1 protein region JSON, verified against --proteins sequences.",
+    )
     parser.add_argument("--loci", default="")
     parser.add_argument("--names", default="output.original_names.txt")
     parser.add_argument("--mito")
@@ -124,7 +172,18 @@ def combine_gene_protein_gff_main(
         annotated_handle = Path(args.annotated).open(encoding="utf-8")
         genome_handle = Path(args.genome).open(encoding="utf-8")
         handles.extend([annotated_handle, genome_handle])
+        raw_alignment_sources = []
+        for path in args.raw_protein_alignments:
+            alignment_handle = _optional_open(path)
+            if alignment_handle is None:
+                raise FileNotFoundError(f"Raw protein alignment quality source not found: {path}")
+            handles.append(alignment_handle)
+            raw_alignment_sources.append((path, alignment_handle))
         transdecoder_handle = _optional_open(args.transdecoder)
+        domain_sources = []
+        for path in args.protein_domain_evidence:
+            with Path(path).open(encoding="utf-8") as domain_handle:
+                domain_sources.append((path, json.load(domain_handle)))
         proteins_handle = _optional_open(args.proteins)
         pwm_handle = _optional_open(args.pwms)
         loci_handle = _optional_open(args.loci)
@@ -157,6 +216,8 @@ def combine_gene_protein_gff_main(
             final_pass=args.final_pass,
             output_partial=args.output_partial,
             lncRNA_TPM=args.lncrnamintpm,
+            raw_protein_alignment_sources=raw_alignment_sources,
+            protein_domain_evidence_sources=domain_sources,
         )
         prefix = Path(args.prefix)
         (prefix.parent / f"{prefix.name}.k.gff.tmp").write_text(
@@ -166,6 +227,9 @@ def combine_gene_protein_gff_main(
             "".join(result.u_gff), encoding="utf-8"
         )
         if args.final_pass:
+            (prefix.parent / f"{prefix.name}.coding_retries.jsonl").write_text(
+                result.coding_retry_report, encoding="utf-8"
+            )
             (prefix.parent / f"{prefix.name}.lncrna_candidates.gff").write_text(
                 "".join(result.lncrna_candidates_gff), encoding="utf-8"
             )

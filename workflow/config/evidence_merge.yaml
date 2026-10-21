@@ -139,6 +139,7 @@ external_evidence:
   cds: ""
   swissprot: ""
   mito_contigs: ""
+  protein_domain_evidence: ""
   extra_gff: ""
 
   output_gff: results/evidence/oriongeno_evidence.gff

@@ -13,7 +13,7 @@ def cds(seq, strand="+", phase="0"):
 
 def test_lnc_length_and_orf_review():
     assert classify("C" * 199, [(1, 199)], "+", 1, 0.5, 0)[0] == "not_lncRNA_length"
-    assert classify("C" * 200, [(1, 200)], "+", 1, 0.5, 0)[0] == "provisional_lncRNA"
+    assert classify("C" * 200, [(1, 100), (201, 300)], "+", 1, 0.5, 0)[0] == "provisional_lncRNA"
     assert classify("ATG" + "CAA" * 99, [(1, 300)], "+", 1, 0.5, 0)[0] == "unresolved"
     assert longest_orf("CATGCAATAA") == 9
 
@@ -23,26 +23,32 @@ def test_lnc_missing_expression_and_ambiguity():
     assert "ambiguous_or_missing_sequence" in classify("N" * 200, [(1, 200)], "+", 2, 0.5, 0)[1]
 
 
-def test_all_candidates_reported_strand_aware_and_one_sample_allowed():
+def test_all_candidates_reported_strand_aware_and_sample_support_required():
     state = CombineState(final_pass=True, lncRNA_TPM=0.5)
     state.genome_seqs = {"chr": "C" * 600}
-    for tid, strand, end in [("a", "+", 200), ("b", "-", 200), ("c", "+", 100)]:
-        state.transcript_u[tid] = f"chr\tRNA\ttranscript\t1\t{end}\t.\t{strand}\t.\tID={tid}"
-        state.transcript_gff_u[tid] = [f"chr\tRNA\texon\t1\t{end}\t.\t{strand}\t.\tParent={tid}"]
-        state.original_transcript_name[tid] = f"MSTRG.{tid}:1:2"
+    for tid, strand, end, samples in [("a", "+", 200, 2), ("b", "-", 200, 2), ("c", "+", 100, 2), ("d", "-", 200, 1)]:
+        state.transcript_u[tid] = f"chr\tRNA\ttranscript\t1\t{300 + end // 2}\t.\t{strand}\t.\tID={tid}"
+        state.transcript_gff_u[tid] = [
+            f"chr\tRNA\texon\t1\t{end // 2}\t.\t{strand}\t.\tParent={tid}",
+            f"chr\tRNA\texon\t301\t{300 + end // 2}\t.\t{strand}\t.\tParent={tid}",
+        ]
+        state.original_transcript_name[tid] = f"MSTRG.{tid}:{samples}:2"
         state.transcripts_only_loci[tid] = tid
-    result = CombineResult(k_gff=["chr\tX\texon\t1\t200\t.\t+\t.\tParent=coding\n"])
+    result = CombineResult(k_gff=["chr\tX\texon\t1\t400\t.\t+\t.\tParent=coding\n"])
     output_final_candidates(state, result)
     rows = {
         r["transcript_id"]: r
         for r in csv.DictReader(io.StringIO(result.lncrna_report), delimiter="\t")
     }
-    assert rows["a"]["classification"] == "unresolved"
+    assert rows["a"]["classification"] == "provisional_lncRNA"
+    assert "same_strand_coding_exon_overlap" in rows["a"]["warnings"]
     assert rows["b"]["classification"] == "provisional_lncRNA"
     assert rows["b"]["antisense_coding_exon_overlap_nt"] == "200"
     assert rows["c"]["classification"] == "not_lncRNA_length"
-    assert len(result.lncrna_candidates_gff) == 3
-    assert len(result.u_gff) == 1
+    assert rows["d"]["classification"] == "unresolved"
+    assert "insufficient_sample_support" in rows["d"]["reasons"]
+    assert len(result.lncrna_candidates_gff) == 4
+    assert len(result.u_gff) == 2
     assert "coding_potential" in result.lncrna_report
 
 

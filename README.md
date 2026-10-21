@@ -1,4 +1,4 @@
-# OrionGeno-E
+# OrionGeno-E v1.0.2
 
 **Eukaryotic genome annotation from DNA sequence, RNA evidence, and homologous proteins.**
 
@@ -10,6 +10,22 @@ processing, and annotation merging.
 
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
+
+## v1.0.2 code changes
+
+- Retry compatible protein CDS candidates before restoring unresolved models to
+  their original RNA exon structures, with repair coordinates isolated per attempt.
+- Use one lncRNA admission decision for formal GFF output and candidate audits.
+- Treat long ORFs and local coding overlaps as review warnings while retaining
+  supported full and partial CDS conflict checks.
+- Record protein alignment quality, optional domain evidence, and projected
+  defect locations separately with their input provenance.
+- Cap local-abundance thresholds at each group's highest weight so the leading
+  model is not removed solely because its weight is below one.
+- Skip optional start refinement when either class lacks training or validation
+  features, preserving the selected ORF and protein hit.
+
+See the [changelog](CHANGELOG.md) for version history.
 
 ## Features
 

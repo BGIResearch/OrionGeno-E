@@ -830,6 +830,8 @@ def _score_start_features(
     for _round in range(rounds):
         plus_train, plus_test = sample(plus_features)
         minus_train, minus_test = sample(minus_features)
+        if not plus_train or not minus_train or not plus_test or not minus_test:
+            return []
         pwm_plus = _build_pwm(plus_train)
         pwm_minus = _build_pwm(minus_train)
         for up, down in combos:

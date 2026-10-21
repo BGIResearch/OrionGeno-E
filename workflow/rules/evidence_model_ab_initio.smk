@@ -216,7 +216,10 @@ if RUN_SNAP_EVIDENCE:
             pre_unused=EVIDENCE_PRE_SNAP_UNUSED_GFF,
             pre_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_candidates.gff"),
             pre_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_decisions.tsv"),
+            pre_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.coding_retries.jsonl"),
             all_alignment=EVIDENCE_ALL_ALIGNMENT_GFF,
+            raw_alignment=EVIDENCE_RAW_PROTEIN_ALIGNMENT,
+            protein_domains=lambda wildcards: [EVIDENCE_CONFIG["protein_domain_evidence"]] if EVIDENCE_CONFIG.get("protein_domain_evidence") else [],
             snap_filtered=EVIDENCE_SNAP_FILTERED_GFF,
             annotated=EVIDENCE_SNAP_COMBINE_ANNOTATED_GFF,
             fixed_cds=EVIDENCE_FIXED_CDS_TXT,
@@ -228,6 +231,7 @@ if RUN_SNAP_EVIDENCE:
             unused_models=EVIDENCE_UNUSED_GFF,
             lncrna_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_candidates.gff"),
             lncrna_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_decisions.tsv"),
+            coding_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.coding_retries.jsonl"),
         log:
             os.path.join(EVIDENCE_LOG_DIR, "19f_snap_gene_models.log"),
         params:
@@ -246,11 +250,17 @@ if RUN_SNAP_EVIDENCE:
             export PATH="{params.env_prefix}/bin:$PATH"
             set -o pipefail
             if [ -s {input.snap_filtered:q} ]; then
+                domain_args=()
+                for domain in {input.protein_domains:q}; do
+                    domain_args+=(--protein-domain-evidence "$domain")
+                done
                 cat {input.all_alignment:q} {input.snap_filtered:q} \
                     | {params.runner:q} -m oriongeno.evidence_tools.cli \
                         combine-gene-protein-gff \
                         --prefix {params.output_prefix:q} \
                         --annotated {input.annotated:q} \
+                        --raw-protein-alignments {input.raw_alignment:q} \
+                        "${{domain_args[@]}}" \
                         --genome {input.genome:q} \
                         --transdecoder {input.fixed_cds:q} \
                         --pwms {input.pwm:q} \
@@ -272,6 +282,7 @@ if RUN_SNAP_EVIDENCE:
                 cp {input.pre_unused:q} {output.unused_models:q}
                 cp {input.pre_candidates:q} {output.lncrna_candidates:q}
                 cp {input.pre_decisions:q} {output.lncrna_decisions:q}
+                cp {input.pre_retries:q} {output.coding_retries:q}
                 echo "No supported SNAP model was available for the final combine." > {log:q}
             fi
             test -s {output.kept_models:q}
@@ -286,11 +297,13 @@ elif RUN_DIRECT_FIXED_ALIGNMENT:
             unused_models=EVIDENCE_PRE_SNAP_UNUSED_GFF,
             lncrna_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_candidates.gff"),
             lncrna_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_decisions.tsv"),
+            coding_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.coding_retries.jsonl"),
         output:
             kept_models=EVIDENCE_KEPT_GFF,
             unused_models=EVIDENCE_UNUSED_GFF,
             lncrna_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_candidates.gff"),
             lncrna_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_decisions.tsv"),
+            coding_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.coding_retries.jsonl"),
         log:
             os.path.join(EVIDENCE_LOG_DIR, "19_skip_snap.log"),
         shell:
@@ -300,6 +313,7 @@ elif RUN_DIRECT_FIXED_ALIGNMENT:
             cp {input.unused_models:q} {output.unused_models:q}
             cp {input.lncrna_candidates:q} {output.lncrna_candidates:q}
             cp {input.lncrna_decisions:q} {output.lncrna_decisions:q}
+            cp {input.coding_retries:q} {output.coding_retries:q}
             echo "SNAP disabled; using pre-SNAP models." > {log:q}
             test -s {output.kept_models:q}
             test -e {output.unused_models:q}

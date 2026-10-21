@@ -704,7 +704,7 @@ def _validate_existing_inputs(
         paths.append(("evidence_gff", config.get("evidence_gff", "results/evidence/oriongeno_evidence.gff")))
 
     if run_evidence:
-        for key in ("rnaseq_list", "est", "proteins", "cds", "swissprot", "mito_contigs", "extra_gff"):
+        for key in ("rnaseq_list", "est", "proteins", "protein_domain_evidence", "cds", "swissprot", "mito_contigs", "extra_gff"):
             value = evidence_config.get(key)
             if not _is_empty(value):
                 paths.append((f"external_evidence.{key}", value))

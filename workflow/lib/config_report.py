@@ -82,6 +82,7 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
             "rnaseq_list": evidence_config.get("rnaseq_list", ""),
             "est": evidence_config.get("est", ""),
             "proteins": evidence_config.get("proteins", ""),
+            "protein_domain_evidence": evidence_config.get("protein_domain_evidence", ""),
             "cds": evidence_config.get("cds", ""),
             "swissprot": evidence_config.get("swissprot", ""),
             "mito_contigs": evidence_config.get("mito_contigs", ""),

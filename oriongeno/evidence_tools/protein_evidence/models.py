@@ -15,6 +15,7 @@ class CombineResult:
     unused_proteins_gff: list[str] = field(default_factory=list)
     lncrna_candidates_gff: list[str] = field(default_factory=list)
     lncrna_report: str = ""
+    coding_retry_report: str = ""
 
 
 @dataclass
@@ -72,3 +73,8 @@ class CombineState:
     output_partial: int = 0
     lncRNA_TPM: float = STANDALONE_COMBINE_LNCRNA_TPM
     transcript_original_bounds: dict[str, tuple[int, int]] = field(default_factory=dict)
+    coding_rna_originals: dict[str, tuple[str, list[str], str]] = field(default_factory=dict)
+    coding_failures: dict[str, dict[str, object]] = field(default_factory=dict)
+    protein_alignment_quality: dict[str, dict[str, object]] = field(default_factory=dict)
+    protein_domain_evidence: dict[str, dict[str, object]] = field(default_factory=dict)
+    protein_alignment_layers: dict[str, dict[str, object]] = field(default_factory=dict)

@@ -80,12 +80,12 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
             mkdir -p "$(dirname {output.all_alignment})" "$(dirname {log})"
             export PATH="{params.env_prefix}/bin:$PATH"
             if [ -s {input.unused_transcript_cds:q} ]; then
-                gffread \
+                gffread -F \
                     {input.fixed_alignment:q} \
                     {input.unused_transcript_cds:q} \
                     > {params.tmp_all_alignment:q} 2> {log:q}
             else
-                gffread {input.fixed_alignment:q} \
+                gffread -F {input.fixed_alignment:q} \
                     > {params.tmp_all_alignment:q} 2> {log:q}
             fi
             mv {params.tmp_all_alignment:q} {output.all_alignment:q}
@@ -302,6 +302,8 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
         input:
             genome=config["genome"],
             all_alignment=EVIDENCE_ALL_ALIGNMENT_GFF,
+            raw_alignment=EVIDENCE_RAW_PROTEIN_ALIGNMENT,
+            protein_domains=lambda wildcards: [EVIDENCE_CONFIG["protein_domain_evidence"]] if EVIDENCE_CONFIG.get("protein_domain_evidence") else [],
             annotated_class=EVIDENCE_PROTREF_ALL_ANNOTATED_CLASS_GFF,
             fixed_cds=EVIDENCE_FIXED_CDS_TXT,
             pwm=EVIDENCE_PWM,
@@ -312,6 +314,7 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
             unused_models=EVIDENCE_PRE_SNAP_UNUSED_GFF,
             lncrna_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_candidates.gff"),
             lncrna_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.lncrna_decisions.tsv"),
+            coding_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.pre_snap.coding_retries.jsonl"),
         log:
             os.path.join(EVIDENCE_LOG_DIR, "18_gene_models.log"),
         params:
@@ -324,15 +327,22 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
             generated_unused=_work_file(f"{EVIDENCE_GENOME_PREFIX}.u.gff.tmp"),
             generated_candidates=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_candidates.gff"),
             generated_decisions=_work_file(f"{EVIDENCE_GENOME_PREFIX}.lncrna_decisions.tsv"),
+            generated_retries=_work_file(f"{EVIDENCE_GENOME_PREFIX}.coding_retries.jsonl"),
             unused_proteins_tmp=_work_file(f"{EVIDENCE_GENOME_PREFIX}.unused_proteins.gff.tmp"),
         shell:
             r"""
             mkdir -p "$(dirname {output.kept_models})" "$(dirname {log})"
             set -o pipefail
+            domain_args=()
+            for domain in {input.protein_domains:q}; do
+                domain_args+=(--protein-domain-evidence "$domain")
+            done
             cat {input.all_alignment:q} \
                 | {params.runner:q} -m oriongeno.evidence_tools.cli combine-gene-protein-gff \
                     --prefix {params.output_prefix:q} \
                     --annotated {input.annotated_class:q} \
+                    --raw-protein-alignments {input.raw_alignment:q} \
+                    "${{domain_args[@]}}" \
                     --genome {input.genome:q} \
                     --transdecoder {input.fixed_cds:q} \
                     --pwms {input.pwm:q} \
@@ -348,6 +358,7 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
             mv {params.generated_unused:q} {output.unused_models:q}
             mv {params.generated_candidates:q} {output.lncrna_candidates:q}
             mv {params.generated_decisions:q} {output.lncrna_decisions:q}
+            mv {params.generated_retries:q} {output.coding_retries:q}
             rm -f {params.unused_proteins_tmp:q}
             test -s {output.kept_models:q}
             test -e {output.unused_models:q}

@@ -310,7 +310,11 @@ def _append_coding_features(
 
 
 def output_lnc_loci(state: CombineState, result: CombineResult) -> None:
-    admitted_sources: set[str] = set()
+    if state.final_pass:
+        from ...lncrna_candidates import output_final_candidates
+
+        output_final_candidates(state, result)
+        return
     gene_records: dict[str, str] = {}
     gene_record_keys: list[str] = []
     for locus, transcript_string in state.transcripts_only_loci.items():
@@ -383,7 +387,6 @@ def output_lnc_loci(state: CombineState, result: CombineResult) -> None:
                 f"original {transcript_source_id} {original_name},{num_samples},{tpm}\n"
             )
             transcript_index += 1
-            admitted_sources.add(transcript_source_id)
             feature_type = "lnc_RNA" if state.final_pass else "mRNA"
             output.append(
                 f"{transcript_fields[0]}\tEvidence\t{feature_type}\t"
@@ -413,12 +416,6 @@ def output_lnc_loci(state: CombineState, result: CombineResult) -> None:
         if key not in seen:
             result.u_gff.append(gene_records[key])
             seen.add(key)
-    if state.final_pass:
-        from ...lncrna_candidates import output_final_candidates
-
-        output_final_candidates(
-            state, result, emit_annotation=False, admitted_sources=admitted_sources
-        )
 
 
 def output_unused_proteins(state: CombineState, result: CombineResult) -> None:

@@ -146,6 +146,15 @@ def test_final_rna_filters_and_audit_membership(prefix):
     audit = list(csv.DictReader(io.StringIO(result.lncrna_report), delimiter="\t"))
     assert len(audit) == 4
     assert [r["in_final_annotation"] for r in audit] == ["0", "1", "0", "0"]
+    assert [r["classification"] for r in audit] == [
+        "unresolved", "provisional_lncRNA", "unresolved", "not_lncRNA_length"
+    ]
+    assert "insufficient_sample_support" in audit[0]["reasons"]
+    assert "single_exon_requires_support_review" in audit[3]["reasons"]
+    assert all(
+        (row["classification"] == "provisional_lncRNA") == (row["in_final_annotation"] == "1")
+        for row in audit
+    )
 
 
 def test_processed_copy_removes_only_its_cds_independent_of_record_order():

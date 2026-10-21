@@ -40,6 +40,7 @@ SECTION_PATH_KEYS = {
         "rnaseq_list",
         "est",
         "proteins",
+        "protein_domain_evidence",
         "cds",
         "swissprot",
         "mito_contigs",

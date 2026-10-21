@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ...annotation_io import parse_attributes
 from ..cds_core import first_in_frame_stop, transcript_cds_bounds
 from ..codon_utils import valid_start, valid_stop
 from ..sequence_utils import compat_substr
@@ -367,7 +368,65 @@ def _update_transcript_for_extension(state: CombineState, transcript_id: str) ->
             state.transcript_gff[transcript_id][-1] = "\t".join(fields)
 
 
-def process_coding_transcripts(state: CombineState) -> None:
+def complete_cds_projection(sequence: str, start: int, end: int, genetic_code: int) -> bool:
+    return (
+        0 <= start < end <= len(sequence)
+        and (end - start) % 3 == 0
+        and valid_start(sequence[start:start + 3])
+        and valid_stop(sequence[end - 3:end], genetic_code)
+        and first_in_frame_stop(sequence, start, end, genetic_code) is None
+    )
+
+
+def override_skip_reason(
+    state: CombineState, transcript_id: str, start: int, end: int, sequence: str
+) -> str:
+    original = state.coding_rna_originals.get(transcript_id)
+    if original is None:
+        return ""
+    record, exons, _ = original
+    original_fields = record.split("\t")
+    attributes = parse_attributes(original_fields[8])
+    if attributes.get("cmp_ref") != state.transcript_cds[transcript_id]:
+        return "unbound_candidate"
+    def exon_signature(lines: list[str]) -> tuple[tuple[str, ...], ...]:
+        return tuple(
+            (fields[0], fields[3], fields[4], fields[6])
+            for line in lines if (fields := line.split("\t"))
+        )
+    if (
+        exon_signature(exons) != exon_signature(state.transcript_gff[transcript_id])
+        or original_fields[6] != state.transcript_ori.get(transcript_id)
+        or tuple(original_fields[index] for index in (0, 3, 4, 6)) != tuple(
+            state.transcript[transcript_id].split("\t")[index] for index in (0, 3, 4, 6)
+        )
+    ):
+        return "structure_changed"
+    if complete_cds_projection(sequence, start, end, state.gcode):
+        return "complete_projection"
+    return ""
+
+
+def record_coding_failure(
+    state: CombineState, transcript_id: str, protein_id: str, reason: str, **details: object
+) -> None:
+    failure = state.coding_failures.setdefault(transcript_id, {})
+    reasons = failure.setdefault("failure_reasons", [])
+    if reason not in reasons:
+        reasons.append(reason)
+    first_reason = failure.setdefault("first_failure_reason", reason)
+    failure.update({"protein_id": protein_id, "reason": first_reason, "resolved": False, **details})
+    if failure.get("legacy_override_applicability"):
+        failure["override_skip_reason"] = failure["legacy_override_applicability"]
+        failure["override_skip_scope"] = "failed_retry_only"
+    state.stdout.append(
+        f"DEBUG coding failure transcript {transcript_id} protein {protein_id} reason {reason}\n"
+    )
+
+
+def process_coding_transcripts(
+    state: CombineState, *, prefer_complete_projection: bool = False
+) -> None:
     for transcript_id in state.transcript_cds:
         if state.transcript_class.get(transcript_id) == "NA":
             continue
@@ -400,6 +459,19 @@ def process_coding_transcripts(state: CombineState) -> None:
             transcript_id in state.transcript_cds_start_on_transcript
             and transcript_id in state.transcript_cds_stop_on_transcript
         ):
+            skip_reason = override_skip_reason(
+                state, transcript_id, cds_start_on_transcript, cds_end_on_transcript, transcript_seq
+            )
+            if skip_reason:
+                state.coding_failures.setdefault(transcript_id, {}).update({
+                    "protein_id": protein_id, "legacy_override_applicability": skip_reason,
+                    "legacy_override_policy": "primary_compatibility_only",
+                    "resolved": True, "reason": "legacy_primary_compatibility",
+                })
+                state.stdout.append(
+                    f"DEBUG legacy primary CDS override retained transcript {transcript_id} protein {protein_id} "
+                    f"retry_only_applicability={skip_reason}\n"
+                )
             cds_start_on_transcript = state.transcript_cds_start_on_transcript[transcript_id]
             cds_end_on_transcript = state.transcript_cds_stop_on_transcript[transcript_id]
             cds_length = cds_end_on_transcript - cds_start_on_transcript
@@ -409,6 +481,7 @@ def process_coding_transcripts(state: CombineState) -> None:
             cds_end_on_transcript < 0 or cds_end_on_transcript > len(transcript_seq)
         ):
             state.transcript_class[transcript_id] = "NA"
+            record_coding_failure(state, transcript_id, protein_id, "CDS_projection_outside_transcript")
             continue
         if cds_start_on_transcript < 0 or cds_start_on_transcript > len(transcript_seq):
             cds_start_on_transcript = cds_end_on_transcript % 3
@@ -452,12 +525,26 @@ def process_coding_transcripts(state: CombineState) -> None:
                 state.stdout.append("beginning\n")
             else:
                 state.transcript_class[transcript_id] = "NA"
+                record_coding_failure(state, transcript_id, protein_id, "unrepairable_CDS_frame")
                 continue
         cds_end_on_transcript = cds_start_on_transcript + cds_length
         cds_start_original = cds_start_on_transcript
         cds_end_original = cds_end_on_transcript
         first_codon = compat_substr(transcript_seq, cds_start_on_transcript, 3)
         last_codon = compat_substr(transcript_seq, cds_end_on_transcript - 3, 3)
+        if prefer_complete_projection and complete_cds_projection(
+            transcript_seq, cds_start_on_transcript, cds_end_on_transcript, state.gcode
+        ):
+            _translate_cds_to_genome(
+                state, transcript_id, cds_start_on_transcript, cds_end_on_transcript, forward
+            )
+            state.transcript_cds_start_codon[transcript_id] = first_codon
+            state.transcript_cds_end_codon[transcript_id] = last_codon
+            state.stdout.append(
+                f"DEBUG complete candidate projection transcript {transcript_id} protein {protein_id} "
+                f"start_cds {cds_start_on_transcript} end_cds {cds_end_on_transcript}\n"
+            )
+            continue
         state.stdout.append(
             f"DEBUG {first_codon} {last_codon} start_cds {cds_start_on_transcript} "
             f"end_cds {cds_end_on_transcript} protein {protein_id} transcript {transcript_id} "
@@ -511,6 +598,11 @@ def process_coding_transcripts(state: CombineState) -> None:
                 f"end_cds {cds_end_on_transcript} {cds_length}\n"
             )
             state.transcript_class[transcript_id] = "NA"
+            record_coding_failure(
+                state, transcript_id, protein_id, "repaired_CDS_too_short",
+                repaired_CDS_nt=cds_end_on_transcript - cds_start_on_transcript,
+                expected_CDS_nt=cds_length_original,
+            )
             continue
         _translate_cds_to_genome(
             state, transcript_id, cds_start_on_transcript, cds_end_on_transcript, forward
@@ -530,24 +622,32 @@ def process_coding_transcripts(state: CombineState) -> None:
             or original_end < state.transcript_cds_start[transcript_id]
         ):
             state.transcript_class[transcript_id] = "NA"
+            record_coding_failure(state, transcript_id, protein_id, "CDS_outside_original_RNA")
         if state.output_partial:
             if (
                 state.transcript_cds_start_codon[transcript_id] == "MISSING"
                 and state.transcript_cds_end_codon[transcript_id] == "MISSING"
             ):
                 state.transcript_class[transcript_id] = "NA"
+                record_coding_failure(state, transcript_id, protein_id, "missing_start_and_stop")
         else:
             if (
                 state.transcript_cds_start_codon[transcript_id] == "MISSING"
                 or state.transcript_cds_end_codon[transcript_id] == "MISSING"
             ):
                 state.transcript_class[transcript_id] = "NA"
+                record_coding_failure(
+                    state, transcript_id, protein_id, "missing_start_or_stop",
+                    start_codon=state.transcript_cds_start_codon[transcript_id],
+                    stop_codon=state.transcript_cds_end_codon[transcript_id],
+                )
         if (
             not any(code in state.transcript_class[transcript_id] for code in ("j", "=", "k"))
             and state.transcript_cds_modified.get(transcript_id, 0)
             and cds_length < LENGTH_FRACTION * len(transcript_seq)
         ):
             state.transcript_class[transcript_id] = "NA"
+            record_coding_failure(state, transcript_id, protein_id, "short_modified_CDS_in_weak_match")
         state.stdout.append(
             f"DEBUG {first_codon} {last_codon} start_cds {cds_start_on_transcript} "
             f"end_cds {cds_end_on_transcript} protein {protein_id} transcript {transcript_id} "

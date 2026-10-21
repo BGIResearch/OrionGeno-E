@@ -6,6 +6,7 @@ import math
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, TextIO
@@ -13,6 +14,200 @@ from typing import Iterable, TextIO
 from ..annotation_io import parse_attributes
 from .fasta_io import load_genome, load_transcripts_gff
 from .sequence_utils import reverse_complement, compat_substr
+
+
+@dataclass(frozen=True)
+class RawProteinAlignmentQuality:
+    target: str
+    seqid: str
+    strand: str
+    cds_coords: tuple[tuple[int, int], ...]
+    cds_phases: tuple[str, ...]
+    metadata: dict[str, object]
+
+
+def _quality_number(value: str | None) -> float | None:
+    try:
+        number = float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+    return number if number is not None and math.isfinite(number) and number >= 0 else None
+
+
+def _raw_paf_fields(line: str) -> dict[str, object] | None:
+    fields = line.split()
+    if len(fields) < 13:
+        return None
+    try:
+        query_length, query_start, query_end = map(int, fields[2:5])
+        target_start, target_end = map(int, fields[8:10])
+    except ValueError:
+        return None
+    if not (query_length > 0 and 0 <= query_start < query_end <= query_length):
+        return None
+    tags = {}
+    for field in fields[13:]:
+        tag = field.split(":", 2)
+        if len(tag) == 3:
+            tags[tag[0]] = tag[2]
+    return {
+        "target": fields[1], "query_length": query_length,
+        "query_start": query_start, "query_end": query_end,
+        "strand": fields[5], "seqid": fields[6],
+        "genome_start": target_start + 1, "genome_end": target_end,
+        "frameshifts": _quality_number(tags.get("fs")),
+        "stops": _quality_number(tags.get("st")),
+        "cg": tags.get("cg"), "cs": tags.get("cs"),
+    }
+
+
+def _finish_raw_protein_quality(
+    fields: list[str],
+    cds: list[tuple[int, int, str]],
+    paf: dict[str, object] | None,
+    source: str,
+    line_number: int,
+    terminal_stops: list[tuple[int, int]] | None = None,
+) -> RawProteinAlignmentQuality | None:
+    attributes = parse_attributes(fields[8])
+    target_fields = attributes.get("Target", "").split()
+    if len(target_fields) < 3 or not cds:
+        return None
+    try:
+        query_start, query_end = int(target_fields[1]), int(target_fields[2])
+        genome_start, genome_end = int(fields[3]), int(fields[4])
+    except ValueError:
+        return None
+    paf_matches = bool(
+        paf is not None
+        and paf["target"] == target_fields[0]
+        and paf["seqid"] == fields[0]
+        and paf["strand"] == fields[6]
+        and paf["query_start"] == query_start - 1
+        and paf["query_end"] == query_end
+        and abs(int(paf["genome_start"]) - genome_start) <= 3
+        and abs(int(paf["genome_end"]) - genome_end) <= 3
+    )
+    raw_identity = _quality_number(attributes.get("Identity"))
+    positive = _quality_number(attributes.get("Positive"))
+    identity = raw_identity if raw_identity is not None and raw_identity <= 1 else None
+    if identity is not None and positive is not None and positive <= 1:
+        identity = min(identity, positive)
+    frameshifts = _quality_number(attributes.get("Frameshift"))
+    stops = _quality_number(attributes.get("StopCodon"))
+    coverage = None
+    if paf_matches and paf is not None:
+        coverage = (int(paf["query_end"]) - int(paf["query_start"])) / int(paf["query_length"])
+        for key, previous in (("frameshifts", frameshifts), ("stops", stops)):
+            known = [value for value in (previous, paf[key]) if value is not None]
+            if key == "frameshifts":
+                frameshifts = max(known) if known else None
+            else:
+                stops = max(known) if known else None
+    reasons = []
+    if any(value is not None and value > 0 for value in (frameshifts, stops)):
+        status = "defective"
+        reasons.extend(key for key, value in (("frameshifts", frameshifts), ("stops", stops)) if value is not None and value > 0)
+    elif any(value is not None and value < 0.8 for value in (identity, coverage)):
+        status = "weak"
+        reasons.extend(key for key, value in (("identity_below_0.8", identity), ("query_coverage_below_0.8", coverage)) if value is not None and value < 0.8)
+    elif all(value is not None for value in (identity, coverage, frameshifts, stops)):
+        status = "strong"
+    else:
+        status = "unknown"
+    missing = [key for key, value in (("conservative_identity", identity), ("query_coverage", coverage), ("frameshifts", frameshifts), ("stops", stops)) if value is None]
+    global_status = (
+        "weak" if any(value is not None and value < 0.8 for value in (identity, coverage))
+        else "strong" if identity is not None and coverage is not None else "unknown"
+    )
+    defect_status = (
+        "defective" if any(value is not None and value > 0 for value in (frameshifts, stops))
+        else "clear" if frameshifts is not None and stops is not None else "unknown"
+    )
+    ordered_cds = sorted(cds)
+    return RawProteinAlignmentQuality(
+        target_fields[0], fields[0], fields[6],
+        tuple((start, end) for start, end, _phase in ordered_cds),
+        tuple(phase for _start, _end, phase in ordered_cds),
+        {
+            "quality_status": status,
+            "global_quality_status": global_status, "defect_status": defect_status,
+            "eligibility": "eligible" if status == "strong" else "unknown" if status == "unknown" else "ineligible",
+            "conservative_identity": identity, "query_coverage": coverage,
+            "frameshifts": frameshifts, "stops": stops,
+            "fail_reasons": reasons, "missing_fields": missing,
+            "source": source, "raw_line": line_number,
+            "raw_alignment_id": attributes.get("ID", ""),
+            "raw_target": attributes.get("Target", ""),
+            "raw_identity": raw_identity, "raw_positive": positive,
+            "raw_attributes": attributes, "paf_matched": paf_matches,
+            "paf": paf if paf_matches else None,
+            "paf_status": "matched" if paf_matches else "absent" if paf is None else "mismatch",
+            "terminal_stop_intervals": tuple(terminal_stops or ()),
+        },
+    )
+
+
+def iter_raw_protein_alignment_quality(
+    lines: Iterable[str], *, source: str = "<memory>"
+) -> Iterator[RawProteinAlignmentQuality]:
+    current_fields = None
+    current_cds: list[tuple[int, int, str]] = []
+    current_paf = None
+    pending_paf = None
+    current_line = 0
+    current_invalid = False
+    current_terminal_stops: list[tuple[int, int]] = []
+    for line_number, raw_line in enumerate(lines, 1):
+        line = raw_line.rstrip("\r\n")
+        if line.startswith("##PAF"):
+            pending_paf = _raw_paf_fields(line)
+            continue
+        fields = line.split("\t")
+        if len(fields) < 9:
+            continue
+        if fields[2] == "mRNA":
+            if current_fields is not None and not current_invalid:
+                record = _finish_raw_protein_quality(current_fields, current_cds, current_paf, source, current_line, current_terminal_stops)
+                if record is not None:
+                    yield record
+            current_fields, current_cds = fields, []
+            current_paf, pending_paf = pending_paf, None
+            current_line = line_number
+            current_invalid = False
+            current_terminal_stops = []
+        elif fields[2].upper() == "CDS" and current_fields is not None:
+            attributes = parse_attributes(fields[8])
+            current_id = parse_attributes(current_fields[8]).get("ID", "")
+            if attributes.get("Parent") != current_id:
+                continue
+            if fields[0] != current_fields[0] or fields[6] != current_fields[6]:
+                current_invalid = True
+                continue
+            try:
+                start, end = int(fields[3]), int(fields[4])
+            except ValueError:
+                current_invalid = True
+                continue
+            if 0 < start <= end:
+                current_cds.append((start, end, fields[7]))
+            else:
+                current_invalid = True
+        elif fields[2] == "stop_codon" and current_fields is not None:
+            attributes = parse_attributes(fields[8])
+            current_id = parse_attributes(current_fields[8]).get("ID", "")
+            if attributes.get("Parent") != current_id or fields[0] != current_fields[0] or fields[6] != current_fields[6]:
+                continue
+            try:
+                start, end = int(fields[3]), int(fields[4])
+            except ValueError:
+                continue
+            if 0 < start <= end:
+                current_terminal_stops.append((start, end))
+    if current_fields is not None and not current_invalid:
+        record = _finish_raw_protein_quality(current_fields, current_cds, current_paf, source, current_line, current_terminal_stops)
+        if record is not None:
+            yield record
 
 
 # --- add_cds_to_gff ---
@@ -542,7 +737,8 @@ def filter_by_local_abundance_lines(
         top_tr, top_count, top_tpm, top_class = _split_transcript_record(transcripts[0])
         _xloc, protein = key
         power = 0.75 if protein == "u" else 0.5
-        threshold = _weight(top_count, top_tpm, top_class) ** power
+        top_weight = _weight(top_count, top_tpm, top_class)
+        threshold = min(top_weight, top_weight ** power)
         for record in transcripts:
             transcript, count, tpm, class_code = _split_transcript_record(record)
             weight = _weight(count, tpm, class_code)
