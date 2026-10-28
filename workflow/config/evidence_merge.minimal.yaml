@@ -5,6 +5,8 @@
 # output, splice-rescue, and evidence-merge default is inherited from the
 # complete template. Activate the OrionGeno environment before running.
 # The default merge mode is Nonlinear; model and feature preparation are automatic.
+# Supported protein-coding genes, lncRNAs, and pseudogenes enter the final GFF.
+# Raw pseudogene discovery and its dedicated genome search are enabled by default.
 
 # Relative outputs are placed under <repository>/outputs by default.
 base_dir: outputs

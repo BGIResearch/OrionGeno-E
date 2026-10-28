@@ -134,10 +134,14 @@ def main(
     p.add_argument("blastp")
     sub.add_parser("names-from-gtf")
     sub.add_parser("single-copy-transcript-ids")
-    sub.add_parser("pseudogene-candidates")
+    p = sub.add_parser("pseudogene-candidates")
+    p.add_argument("--min-identity", type=float, default=80.0)
+    p.add_argument("--min-query-coverage", type=float, default=0.8)
     p = sub.add_parser("label-pseudogenes")
     p.add_argument("gff")
     p.add_argument("--defects", required=True, help="Audited pseudogene defects TSV; homology alone cannot label genes.")
+    p.add_argument("--min-identity", type=float, default=80.0)
+    p.add_argument("--min-query-coverage", type=float, default=0.8)
     sub.add_parser("trna-to-gff")
     p = sub.add_parser("filter-by-contigs")
     p.add_argument("contigs")
@@ -259,9 +263,11 @@ def main(
     elif args.command == "single-copy-transcript-ids":
         write_lines(single_copy_transcript_id_lines(input_handle), output_handle)
     elif args.command == "pseudogene-candidates":
-        write_lines(pseudogene_candidate_lines(input_handle), output_handle)
+        write_lines(pseudogene_candidate_lines(input_handle, min_identity=args.min_identity,
+            min_query_coverage=args.min_query_coverage), output_handle)
     elif args.command == "label-pseudogenes":
-        write_lines(label_pseudogene_lines(input_handle, read_lines(args.gff), read_lines(args.defects)), output_handle)
+        write_lines(label_pseudogene_lines(input_handle, read_lines(args.gff), read_lines(args.defects),
+            min_identity=args.min_identity, min_query_coverage=args.min_query_coverage), output_handle)
     elif args.command == "trna-to-gff":
         write_lines(trna_to_gff_lines(input_handle), output_handle)
     elif args.command == "filter-by-contigs":

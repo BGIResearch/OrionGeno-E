@@ -49,6 +49,7 @@ SECTION_PATH_KEYS = {
         "output_proteins",
         "output_transcripts",
         "pseudogene_candidates",
+        "pseudogene_catalog_prefix",
         "summary",
     ),
     "oriongeno_splice_qc": (

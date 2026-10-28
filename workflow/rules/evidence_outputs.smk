@@ -86,7 +86,7 @@ if RUN_FUNCTIONAL_EVIDENCE:
         input:
             uniprot=EVIDENCE_FUNCTIONAL_UNIPROT,
             blastp=EVIDENCE_FUNCTIONAL_BLASTP,
-            pseudogenes=EVIDENCE_PSEUDOGENE_GFF,
+            pseudogenes=EVIDENCE_INTEGRATED_PSEUDOGENE_GFF,
             stage_proteins=EVIDENCE_STAGE_PROTEINS,
             stage_transcripts=EVIDENCE_STAGE_TRANSCRIPTS,
         output:

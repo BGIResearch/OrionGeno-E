@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.3
+
+- Parameterize pseudogene candidate identity and query coverage, defaulting to
+  strictly greater than 80%/80% while retaining the historical coverage formula.
+- Enable pre-repair PAF/CIGAR discovery and a separate sensitive protein-to-genome
+  search by default, with explicit secondary and output-score thresholds.
+- Export a unified candidate catalog with disabling positions, parent projections,
+  repaired CDS conflicts and input fingerprints; preserve existing coding isoforms.
+- Integrate supported pseudogene labels into evidence export and the final merge,
+  using gene roots with explicit pseudogene biotypes for consistent locus rebuilding.
+- Keep the minimal input configuration sufficient for final annotations containing
+  supported protein-coding genes, lncRNAs, and pseudogenes.
+
 ## v1.0.2
 
 - Retry compatible protein CDS candidates before restoring unresolved models to

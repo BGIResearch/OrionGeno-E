@@ -43,6 +43,27 @@ annotations and match tables for inspecting the counts.
 Reference-unmatched predictions are disagreements with the supplied annotation;
 the comparison alone does not establish whether they are biologically incorrect.
 
+## Pseudogene overlap
+
+Assess formal pseudogene labels in the final merged GFF at the gene-locus level.
+Use explicit `gene_biotype`/`gene_type` values or `pseudo=true`; protein-description
+text alone does not establish a pseudogene label. Parse GFF attribute keys and
+values with surrounding delimiter whitespace removed.
+
+For an at-least-1-bp comparison, use the complete gene span, including introns,
+on identical sequence accession.version names. Report unstranded overlap as the
+primary metric and same-strand overlap separately when needed. Deduplicate gene
+IDs independently on the two sides:
+
+- Recall: reference pseudogenes overlapping at least one predicted pseudogene,
+  divided by all reference pseudogenes.
+- Precision: predicted pseudogenes overlapping at least one reference pseudogene,
+  divided by all predicted pseudogenes.
+
+Multiple loci may overlap, so the two numerators can differ. Keep the full
+reference set as the denominator. See the [pseudogene guide](pseudogene-candidates.md)
+for final-label products and support checks.
+
 ## BUSCO completeness
 
 Install BUSCO and supply a downloaded lineage dataset:

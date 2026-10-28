@@ -6,11 +6,16 @@ import sys
 sys.path.insert(0, os.fspath(globals().get("REPO_ROOT", os.getcwd())))
 from oriongeno.evidence_tools.config import JUNCTION_READ_DEFAULTS, EVIDENCE_DEFAULTS, TOOL_MEMORY_DEFAULTS
 from oriongeno.evidence_tools.rnaseq_manifest import build_manifest
+from oriongeno.pseudogene_config import resolve_pseudogene_config
 from runtime_resources import alignment_threads, hisat2_index_components, hisat2_index_extension
 
 
 EVIDENCE_WORK_DIR = EVIDENCE_CONFIG.get("work_dir", EVIDENCE_DEFAULTS["work_dir"])
 EVIDENCE_LOG_DIR = EVIDENCE_CONFIG.get("stage_log_dir", EVIDENCE_DEFAULTS["stage_log_dir"])
+PSEUDOGENE_OPTIONS = resolve_pseudogene_config(EVIDENCE_CONFIG.get("pseudogene", {}))
+PSEUDOGENE_CATALOG_PREFIX = EVIDENCE_CONFIG.get("pseudogene_catalog_prefix", EVIDENCE_PSEUDOGENE_CANDIDATES + ".catalog")
+EVIDENCE_INTEGRATED_PSEUDOGENE_GFF = PSEUDOGENE_CATALOG_PREFIX + ".gff3"
+EVIDENCE_PSEUDOGENE_SEARCH_RAW = os.path.join(EVIDENCE_WORK_DIR, "pseudogene_search.raw.gff")
 
 
 EVIDENCE_JUNCTION_THRESHOLD = EVIDENCE_CONFIG.get("junction_threshold", EVIDENCE_DEFAULTS["junction_threshold"])
@@ -566,11 +571,11 @@ EVIDENCE_EXTRA_GFF = _work_file(
     else f"{EVIDENCE_GENOME_PREFIX}.pseudo_label.extra.gff"
 )
 EVIDENCE_EXTRA_BASE_GFF = (
-    EVIDENCE_FUNCTIONAL_GFF if RUN_FUNCTIONAL_EVIDENCE else EVIDENCE_PSEUDOGENE_GFF
+    EVIDENCE_FUNCTIONAL_GFF if RUN_FUNCTIONAL_EVIDENCE else EVIDENCE_INTEGRATED_PSEUDOGENE_GFF
 )
 
 EVIDENCE_FINAL_GFF = EVIDENCE_EXTRA_GFF if RUN_EXTRA_FEATURES else (
-    EVIDENCE_FUNCTIONAL_GFF if RUN_FUNCTIONAL_EVIDENCE else EVIDENCE_PSEUDOGENE_GFF
+    EVIDENCE_FUNCTIONAL_GFF if RUN_FUNCTIONAL_EVIDENCE else EVIDENCE_INTEGRATED_PSEUDOGENE_GFF
 )
 EVIDENCE_FINAL_PROTEINS = (
     EVIDENCE_FUNCTIONAL_PROTEINS if RUN_FUNCTIONAL_EVIDENCE else EVIDENCE_STAGE_PROTEINS
@@ -648,4 +653,5 @@ def _long_sorted_bam(wildcards):
 include: "evidence_transcripts.smk"
 include: "evidence_models.smk"
 include: "evidence_locus.smk"
+include: "evidence_pseudogene_discovery.smk"
 include: "evidence_outputs.smk"

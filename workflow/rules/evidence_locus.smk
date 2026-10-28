@@ -191,10 +191,13 @@ rule oriongeno_evidence_pseudogene_candidates:
     params:
         runner=RUNNER,
         tmp_candidates=f"{EVIDENCE_PSEUDOGENE_CANDIDATES}.tmp",
+        min_identity=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_identity", 80.0),
+        min_coverage=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_query_coverage", 0.8),
     shell:
         r"""
         mkdir -p "$(dirname {output.candidates:q})" "$(dirname {log:q})"
         {params.runner} -m oriongeno.evidence_tools.cli evidence-inline pseudogene-candidates \
+            --min-identity {params.min_identity} --min-query-coverage {params.min_coverage} \
             < {input.blastp:q} \
             > {params.tmp_candidates:q} 2> {log:q}
         mv {params.tmp_candidates:q} {output.candidates:q}
@@ -243,11 +246,14 @@ rule oriongeno_evidence_pseudogenes:
     params:
         runner=RUNNER,
         tmp_gff=f"{EVIDENCE_PSEUDOGENE_GFF}.tmp",
+        min_identity=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_identity", 80.0),
+        min_coverage=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_query_coverage", 0.8),
     shell:
         r"""
         mkdir -p "$(dirname {output.pseudogene_gff:q})" "$(dirname {log:q})"
         {params.runner:q} -m oriongeno.evidence_tools.cli evidence-inline label-pseudogenes \
-            {input.loci:q} --defects {input.defects:q} < {input.blastp:q} \
+            {input.loci:q} --defects {input.defects:q} \
+            --min-identity {params.min_identity} --min-query-coverage {params.min_coverage} < {input.blastp:q} \
             > {params.tmp_gff:q} 2> {log:q}
         mv {params.tmp_gff:q} {output.pseudogene_gff:q}
         test -s {output.pseudogene_gff:q}
@@ -257,7 +263,7 @@ rule oriongeno_evidence_pseudogenes:
 rule oriongeno_evidence_sequence_export:
     input:
         genome=config["genome"],
-        pseudogenes=EVIDENCE_PSEUDOGENE_GFF,
+        pseudogenes=EVIDENCE_INTEGRATED_PSEUDOGENE_GFF,
         pseudogene_defects=f"{EVIDENCE_PSEUDOGENE_CANDIDATES}.defects.tsv",
     output:
         proteins=EVIDENCE_STAGE_PROTEINS,

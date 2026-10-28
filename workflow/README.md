@@ -169,7 +169,9 @@ use `--keep-incomplete` and `--printshellcmds`. The evidence CLI retains `--debu
 and `--verbose`, which translate to these functioning Snakemake options without
 writing unused fields into its generated configuration.
 
-Pseudogene labeling now waits for the candidate defect audit. Single-exon
+## Pseudogene evidence and final labels
+
+Pseudogene labeling waits for the candidate defect audit. Single-exon
 similarity to a multi-exon gene only nominates a candidate: intact CDS retain
 their coding features, ambiguous or conflicting evidence remains for review,
 and CDS removal requires validated internal-stop or protein-genome alignment
@@ -179,8 +181,21 @@ The audit TSV records `label_decision` and `label_decision_reason`. The standalo
 `evidence-inline label-pseudogenes` helper requires `--defects` for the same policy.
 The audit reads the existing miniprot output and genome; it does not launch a new
 genome alignment. Its runtime is recorded in `12b_pseudogene_defects.benchmark.tsv`.
-Resuming after this update rebuilds labels from the original loci GFF, so CDS
-removed by the old homology-only rule can be restored.
+
+The default homology thresholds require identity and query coverage strictly
+greater than 80%. Raw PAF/CIGAR discovery and a dedicated miniprot search
+can nominate genomic loci without a complete coding model. Loci passing the
+event-support, consensus, and coding-conflict checks enter the integrated evidence
+GFF and the final merge automatically. Candidate and review tables retain the
+underlying projections and decisions.
+
+Both discovery branches are enabled by default. Fill the input paths in
+`config/evidence_merge.minimal.yaml` and run the standard command above; supported
+protein-coding genes, lncRNAs, and pseudogenes enter the final merged GFF.
+Set `excluded_contigs` in the local pseudogene configuration for sequences
+requiring a separate translation policy. See
+[pseudogene configuration](../docs/pseudogene-candidates.md) for thresholds,
+conflict handling, output files, and independent branch switches.
 
 ## Resume and inspect failures
 

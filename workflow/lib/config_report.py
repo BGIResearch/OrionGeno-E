@@ -8,6 +8,7 @@ from typing import Any
 from oriongeno import __version__
 from oriongeno.evidence_tools.config import EVIDENCE_DEFAULTS, JUNCTION_READ_DEFAULTS
 from oriongeno.merge.config import CODING_QC_DEFAULTS, MERGE_DEFAULTS
+from oriongeno.pseudogene_config import resolve_pseudogene_config
 from oriongeno.merge_modes import MERGE_MODE_ORIGINAL, normalize_merge_mode
 from workflow.lib.config_validation import validate_config
 from workflow.lib.config_values import _coerce_bool
@@ -18,6 +19,10 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
     evidence_config = config.get("external_evidence", {})
     if not isinstance(evidence_config, Mapping):
         evidence_config = {}
+    try:
+        pseudogene_options = resolve_pseudogene_config(evidence_config.get("pseudogene", {}))
+    except ValueError as exc:
+        pseudogene_options = {"error": str(exc)}
     prediction_config = config.get("prediction", {})
     if not isinstance(prediction_config, Mapping):
         prediction_config = {}
@@ -164,6 +169,7 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
             "species_name": prediction_config.get("species_name", ""),
         },
         "external_evidence": {
+            "pseudogene": pseudogene_options,
             "work_dir": evidence_config.get("work_dir", EVIDENCE_DEFAULTS["work_dir"]),
             "stage_log_dir": evidence_config.get("stage_log_dir", EVIDENCE_DEFAULTS["stage_log_dir"]),
             "functional": _coerce_bool(evidence_config.get("functional", EVIDENCE_DEFAULTS["functional"])),

@@ -13,6 +13,7 @@ Start with the [project quick start](../README.md).
 | Adjust prediction and evidence settings | [Parameter guide](oriongeno-parameter-guide.md) |
 | Select a merge mode | [Evidence merge guide](evidence-merge-guide.md) |
 | Interpret annotations and tables | [Output reference](outputs.md) |
+| Configure and audit pseudogene candidates | [Pseudogene candidates](pseudogene-candidates.md) |
 | Assess an annotation | [Annotation assessment](assessment.md) |
 | View benchmark results | [Benchmark](benchmark.md) |
 | Run development checks | [Tests](../tests/README.md) |

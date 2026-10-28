@@ -9,6 +9,7 @@ from typing import Any
 
 from oriongeno.evidence_tools.config import EVIDENCE_DEFAULTS, JUNCTION_READ_DEFAULTS
 from oriongeno.merge.config import CODING_QC_DEFAULTS, MERGE_DEFAULTS
+from oriongeno.pseudogene_config import resolve_pseudogene_config
 from oriongeno.merge_modes import MERGE_MODE_ORIGINAL, LEARNED_MERGE_MODES, MERGE_MODES, normalize_merge_mode
 from workflow.lib.config_values import _bool_value, _is_auto, _is_empty, _is_remote_path
 from workflow.lib.learned_inputs import configure_learned_inputs
@@ -60,6 +61,10 @@ def validate_config(config: Mapping[str, Any]) -> list[str]:
 
     prediction_config = _mapping(config, "prediction", "prediction", errors)
     evidence_config = _mapping(config, "external_evidence", "external_evidence", errors)
+    try:
+        resolve_pseudogene_config(evidence_config.get("pseudogene", {}))
+    except ValueError as exc:
+        errors.append(str(exc))
     for key, option in (("debug", "--keep-incomplete"), ("verbose", "--printshellcmds")):
         if key in evidence_config:
             errors.append(

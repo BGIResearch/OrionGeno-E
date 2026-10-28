@@ -149,6 +149,28 @@ external_evidence:
   # authorizes transcript-specific pseudogene labels and CDS removal only for
   # validated disabling defects; intact and unresolved candidates retain CDS.
   pseudogene_candidates: results/evidence/oriongeno_evidence.pseudogene_candidates.tsv
+  # Unified BLAST/raw/search catalog, event audit, models, and source fingerprints.
+  pseudogene_catalog_prefix: results/evidence/oriongeno_evidence.pseudogene_catalog
+  pseudogene:
+    min_identity: 80.0
+    min_query_coverage: 0.8
+    # Both branches feed supported pseudogene labels into the final merged GFF.
+    raw_enabled: true
+    search_enabled: true
+    alignment_min_identity: 0.8
+    alignment_min_query_coverage: 0.9
+    minimum_aligned_aa: 75
+    minimum_protein_support: 2
+    minimum_consensus: 0.8
+    cluster_overlap: 0.8
+    event_cluster_overlap: 0.5
+    fragment_join_gap: 1000
+    search_secondary_ratio: 0.5
+    search_output_ratio: 0.5
+    search_max_secondary: 100
+    search_max_intron: 300000
+    # Exclude organelles until a matching translation table is explicitly used.
+    excluded_contigs: []
   summary: results/evidence/oriongeno_evidence.summary.json
 
   max_intron: ""

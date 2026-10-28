@@ -57,8 +57,11 @@ PSEUDOGENE_CANDIDATE_COLUMNS = (
 PSEUDOGENE_CANDIDATE_REASON = "blastp_single_exon_vs_multi_exon_high_similarity"
 
 
-def pseudogene_candidate_lines(blastp_lines: Iterable[str]) -> list[str]:
+def pseudogene_candidate_lines(blastp_lines: Iterable[str], *, min_identity: float = 95.0,
+                              min_query_coverage: float = 0.95) -> list[str]:
     """Report one best qualifying BLASTP hit per candidate gene without changing GFF."""
+    from ...pseudogene_config import resolve_pseudogene_config
+    resolve_pseudogene_config(dict(min_identity=min_identity, min_query_coverage=min_query_coverage))
     best_by_gene: dict[str, tuple[tuple[float, float, float, str, str], list[str]]] = {}
     for raw_line in blastp_lines:
         fields = raw_line.split()
@@ -73,7 +76,7 @@ def pseudogene_candidate_lines(blastp_lines: Iterable[str]) -> list[str]:
         percent_identity = to_float(fields[3])
         query_coverage = alignment_length / (query_length + 1.0)
         bitscore = to_float(fields[4])
-        if percent_identity > 95 and query_coverage > 0.95 and query_gene != subject_gene:
+        if percent_identity > min_identity and query_coverage > min_query_coverage and query_gene != subject_gene:
             sort_key = (
                 bitscore,
                 percent_identity,
@@ -129,9 +132,11 @@ def pseudogene_label_decision(row: dict[str, str]) -> tuple[str, str]:
 
 def label_pseudogene_lines(
     blastp_lines: Iterable[str], gff_lines: Iterable[str], defect_lines: Iterable[str],
+    *, min_identity: float = 95.0, min_query_coverage: float = 0.95,
 ) -> list[str]:
     """Label audited candidate transcripts, preserving intact sibling isoforms."""
-    candidates = list(csv.DictReader(pseudogene_candidate_lines(blastp_lines), delimiter="\t"))
+    candidates = list(csv.DictReader(pseudogene_candidate_lines(blastp_lines,
+        min_identity=min_identity, min_query_coverage=min_query_coverage), delimiter="\t"))
     reader = csv.DictReader(defect_lines, delimiter="\t")
     required = {"candidate_gene_id", "candidate_transcript_id", "evidence_status",
                 "sequence_quality", "coding_retention_status", "protein_alignment_defects"}

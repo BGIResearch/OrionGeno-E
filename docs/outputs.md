@@ -14,6 +14,11 @@ quick-start setting `base_dir: outputs`, the final annotation is
 | `results/evidence/oriongeno_evidence.transcripts.fasta` | Transcripts from the evidence annotation. |
 | `results/evidence/oriongeno_evidence.pseudogene_candidates.tsv` | BLASTP similarity candidates for the subsequent defect audit. |
 | `results/evidence/oriongeno_evidence.pseudogene_candidates.tsv.defects.tsv` | Defect audit with `label_decision` and `label_decision_reason`; companion `.alignments.tsv` and `.coding.tsv` files retain supporting checks. |
+| `results/evidence/oriongeno_evidence.pseudogene_catalog.gff3` | Integrated evidence annotation, including new raw/search loci that pass the support and coding-conflict policy. |
+| `results/evidence/oriongeno_evidence.pseudogene_catalog.candidates.tsv` | Unified homology/raw/search candidate catalog, including review decisions. |
+| `results/evidence/oriongeno_evidence.pseudogene_catalog.selected.tsv` | Homology candidates plus supported raw/search loci, for candidate review. |
+| `results/evidence/oriongeno_evidence.pseudogene_catalog.events.tsv` | Genomic disabling positions and supporting proteins. |
+| `results/evidence/oriongeno_evidence.pseudogene_catalog.manifest.json` | Discovery settings, input fingerprints, counts, and support definition. |
 | `results/evidence/oriongeno_evidence.summary.json` | Source/destination paths and sizes of the exported evidence products. |
 | `results/oriongeno_evidence.merged.gff` | Final merged annotation. |
 | `results/oriongeno_evidence.merged.summary.json` | Merge counts and settings. |
@@ -23,6 +28,11 @@ removes CDS records only for audited transcripts with validated disabling
 defects. Intact candidates, candidates requiring review, and unaffected sibling
 isoforms keep their CDS.
 The exported evidence GFF and protein FASTA reflect those labeling decisions.
+When enabled, raw/search discovery appends supported pseudogenes to the integrated
+annotation, which is exported as `oriongeno_evidence.gff` and supplied to the final
+merge. Review loci stay in the audit tables. Final gene-locus counts come from
+`oriongeno_evidence.merged.gff` after locus rebuilding. See the
+[pseudogene guide](pseudogene-candidates.md) for all catalog products and settings.
 
 The evidence FASTA files represent the evidence branch, not the final merged
 annotation. To extract final transcripts and proteins with gffread:

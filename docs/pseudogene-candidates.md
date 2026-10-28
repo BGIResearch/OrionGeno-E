@@ -1,0 +1,151 @@
+# Pseudogene candidates and raw-alignment discovery
+
+The evidence workflow nominates homologous copies before deciding whether a
+transcript can receive a pseudogene label. Candidate recall and final-label
+recall are separate outputs.
+
+## Configure the candidate thresholds
+
+The BLASTP branch compares proteins from single-exon genes with proteins from
+multi-exon transcripts. A query gene enters this branch only when all of its
+transcripts are single exon. The default thresholds are strictly greater than
+80% identity and 80% query coverage. Coverage is calculated as
+`alignment_length / (query_length + 1)`. A conservative configuration can use
+`min_identity: 90.0` and `min_query_coverage: 0.9` with the same coverage definition.
+
+```yaml
+external_evidence:
+  pseudogene_catalog_prefix: results/evidence/oriongeno_evidence.pseudogene_catalog
+  pseudogene:
+    min_identity: 80.0
+    min_query_coverage: 0.8
+    raw_enabled: true
+    search_enabled: true
+    alignment_min_identity: 0.8
+    alignment_min_query_coverage: 0.9
+    minimum_aligned_aa: 75
+    minimum_protein_support: 2
+    minimum_consensus: 0.8
+    cluster_overlap: 0.8
+    event_cluster_overlap: 0.5
+    fragment_join_gap: 1000
+    search_secondary_ratio: 0.5
+    search_output_ratio: 0.5
+    search_max_secondary: 100
+    search_max_intron: 300000
+    excluded_contigs: []
+```
+
+Raw discovery and the dedicated search are enabled by default. Each branch can
+be disabled independently with its corresponding switch. Their candidate-only
+search leaves the protein alignments used to build coding models unchanged.
+Fill the input paths in
+[`evidence_merge.minimal.yaml`](../workflow/config/evidence_merge.minimal.yaml),
+save a local configuration, and launch from the repository root:
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml \
+  --cores 32 -n
+
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml \
+  --cores 32 --rerun-incomplete
+```
+
+The local configuration supplies the genome, RNA/protein inputs, prediction or
+checkpoint, and output directory as described in the [workflow guide](../workflow/README.md).
+Set `excluded_contigs` there for sequences requiring a separate translation
+policy. Discovery uses translation table 1 by default; the standalone command
+accepts `--genetic-code` for a separately configured run.
+
+## Discover candidates independently of complete ORFs
+
+`raw_enabled` reads the original miniprot `##PAF` records, before conversion and
+CDS repair. CIGAR operations, query/target spans, genomic bases and the selected
+translation table are checked. Internal stops and `F/G` frameshift events can
+nominate a locus without a pre-existing gene or RNA expression requirement.
+Normal terminal stops and ambiguous or inconsistent projections do not nominate
+supported pseudogenes.
+
+Clustering uses actual homologous blocks on the same sequence and strand.
+Overlapping intron spans do not join unrelated loci. A representative prevents
+transitive overlap bridges; nearby fragments of the same protein may join when
+their query coordinates and genomic ordering are compatible. Duplicate protein
+IDs and duplicate source records do not add support.
+Projections sharing the same disabling coordinates may consolidate at 50%
+reciprocal block overlap, accommodating different parent isoform lengths.
+Substantial overlap without a shared event still uses the stricter 80% rule.
+
+`minimum_protein_support` counts distinct protein IDs supporting the same genomic
+event. These are sequence supports, not independent experiments or inferred
+orthologs. `minimum_consensus` is that event's supporting protein count divided by
+the distinct proteins in the local defective and compatible intact projections.
+Insufficient support, contradictory intact projections and existing same-strand
+CDS overlap produce `review` records. Existing coding transcripts are preserved.
+
+## Search beyond the alignments already emitted
+
+`search_enabled` builds a parent library from the supplied pre-label proteins:
+longest protein per gene, then identical-sequence deduplication with alias
+provenance. Single-exon parent genes are retained. A separate miniprot run exposes
+both the secondary-chain and output-score ratios explicitly. Its raw records join
+the same event audit; a reference pseudogene annotation is never an input.
+
+The standalone modules can also operate on an existing run:
+
+```bash
+python -m oriongeno.pseudogene_search \
+  --genome genome.fa --proteins proteins.faa --models loci.gff \
+  --output work/pseudogene_search.raw.gff --threads 16 \
+  --secondary-ratio 0.5 --output-ratio 0.5 --max-secondary 100
+
+python -m oriongeno.pseudogene_discovery \
+  --genome genome.fa --models loci.gff --annotation classic_labeled.gff \
+  --raw original_miniprot.raw.gff --search-raw work/pseudogene_search.raw.gff \
+  --legacy-candidates classic_candidates.tsv --legacy-audit classic_defects.tsv \
+  --output-prefix results/pseudogene_catalog
+```
+
+In the workflow, `raw_enabled` and `search_enabled` select the input branches.
+The standalone discovery command reads the paths supplied by `--raw` and
+`--search-raw` directly; `--config-json` can override its discovery thresholds.
+
+## Products and coding protection
+
+`external_evidence.pseudogene_candidates` names the BLASTP candidate table.
+`external_evidence.pseudogene_catalog_prefix` names the integrated products and
+defaults to `results/evidence/oriongeno_evidence.pseudogene_catalog` beneath
+`base_dir`. It produces:
+
+- `.candidates.tsv`: unified BLASTP/raw/search catalog, deduplicating raw loci
+  against substantially overlapping legacy candidates.
+- `.selected.tsv`: all classical homology candidates plus raw/search loci that
+  pass the event/consensus/conflict policy. Classical entries remain candidates,
+  so this file does not imply that every entry is a confirmed pseudogene.
+- `.raw.tsv`: all raw loci and review decisions.
+- `.events.tsv`: genomic disabling events and sequence supports.
+- `.models.gff3`: candidate structures and status, including review candidates.
+- `.gff3`: original annotation plus new supported loci. Existing CDS features
+  remain intact. Review candidates are not added as formal pseudogene labels.
+- `.manifest.json`: input fingerprints, thresholds, counts and support definition.
+
+`raw_projection_records` retains the parent coordinates, original genomic blocks,
+alignment ID and disabling events. `post_repair_CDS` records overlapping coding
+models so a shortened or repaired CDS does not erase the original evidence.
+Raw loci are labeled as generic pseudogenes when supported: processed versus
+duplicated origin requires additional evidence. A raw hit linked to an existing
+BLASTP candidate does not silently override that candidate's coding decision.
+Supported roots use `gene` with `gene_biotype=pseudogene;pseudo=true` so the
+final locus merge rebuilds each root once and does not retain an orphan copy.
+
+The workflow exports the integrated `.gff3` as
+`results/evidence/oriongeno_evidence.gff` and uses it as the evidence annotation
+for the final merge. Its supported labels therefore reach
+`results/oriongeno_evidence.merged.gff` automatically. The final merge rebuilds
+gene loci and source identifiers; use its provenance table to trace transcript
+origins. Candidate tables retain their nomination and review scope.
+
+Evaluate all candidates, supported candidates and coding conflicts separately.
+Keep the reference denominator fixed and report both prediction-side precision
+and reference-side recall; one prediction may overlap multiple reference loci.
