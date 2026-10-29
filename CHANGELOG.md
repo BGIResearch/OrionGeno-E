@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.0.5
+
+- Add optional `project-train` and `project-update` commands for supervised
+  project-specific Linear/Nonlinear merge models from annotated assemblies.
+- Keep reference labeling separate from evidence generation, group related
+  training examples across partitions, and freeze existing partitions on update.
+- Export calibrated versioned models, label/feature audits and held-out metrics;
+  retain earlier models and the active registry if an update fails.
+- Document project training and reuse across pangenome assemblies. Default
+  annotation continues to use the existing packaged models.
+
 ## v1.0.4
 
 - Validate fingerprints for current merge inputs and recorded feature-generation

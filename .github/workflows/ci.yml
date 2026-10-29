@@ -43,6 +43,8 @@ jobs:
           cd "$RUNNER_TEMP"
           python -m oriongeno --version
           oriongeno evidence-merge --help
+          oriongeno project-train --help
+          oriongeno project-update --help
 
   core:
     name: Core inference and workflow regressions (CPU)

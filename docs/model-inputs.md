@@ -24,8 +24,8 @@ key; it does not select or download a checkpoint.
 
 ## Merge model assets
 
-Linear and Nonlinear use separate packaged assets. Snakemake selects the matching
-asset and prepares the required intermediate files automatically.
+Linear and Nonlinear use separate packaged assets by default. Snakemake selects
+the matching asset and prepares the required intermediate files automatically.
 
 | Mode | Packaged asset |
 | --- | --- |
@@ -43,3 +43,8 @@ when loading the bundled files.
 A compatible custom asset can be selected with `evidence_merge.merge_model`.
 See the [merge guide](evidence-merge-guide.md) for direct commands and input
 compatibility requirements.
+
+To generate a compatible project asset from annotated assemblies, use the optional
+[`project-train` and `project-update` commands](project-training.md). These train
+only the Linear/Nonlinear CDS selectors. The DNA checkpoint and default annotation
+workflow stay unchanged; target annotation needs no reference labels.

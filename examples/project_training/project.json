@@ -1,0 +1,20 @@
+{
+  "checkpoint": "/models/oriongeno_checkpoint",
+  "assemblies": [
+    {
+      "id": "reference_A",
+      "genome": "/data/A/genome.fna",
+      "reference": "/data/A/reference.gff3",
+      "rnaseq_list": "/data/A/rna.list",
+      "proteins": "/data/homologs.faa"
+    },
+    {
+      "id": "reference_B",
+      "genome": "/data/B/genome.fna",
+      "reference": "/data/B/reference.gtf",
+      "rnaseq_list": "/data/B/rna.list",
+      "proteins": "/data/homologs.faa",
+      "oriongeno_gff": "/data/B/oriongeno.raw.gff3"
+    }
+  ]
+}

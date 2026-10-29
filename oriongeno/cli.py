@@ -17,6 +17,8 @@ _COMMAND_ALIASES = {
     "evidence",
     "external-evidence",
     "dropped-transcripts",
+    "project-train",
+    "project-update",
 }
 
 
@@ -36,6 +38,11 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
+    if args and args[0] in {"project-train", "project-update"}:
+        from .project_training.cli import main as project_main
+
+        project_main(args)
+        return
     if args and args[0] in _PREDICTION_COMMANDS:
         parser = prediction_runner.build_predict_parser()
         prediction_runner.run_prediction(parser.parse_args(args[1:]))

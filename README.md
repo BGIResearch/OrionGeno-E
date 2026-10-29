@@ -1,4 +1,4 @@
-# OrionGeno-E v1.0.4
+# OrionGeno-E v1.0.5
 
 **Eukaryotic genome annotation from DNA sequence, RNA evidence, and homologous proteins.**
 
@@ -11,13 +11,16 @@ processing, and annotation merging.
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
 
-## v1.0.4 changes
+## v1.0.5 changes
 
-- Validate current merge inputs and recorded feature-generation dependencies
-  before reusing a feature table.
-- Pass the resolved SwissProt protein source to automatic merge-feature preparation.
-- Clarify exact-boundary gene-locus grouping and coverage limits on pseudogene
-  fragment joining.
+- Train project-specific Linear and Nonlinear merge models from one or more
+  annotated assemblies with the optional `project-train` command.
+- Add annotated assemblies and refit cumulative project models with
+  `project-update`, preserving previous model versions and data partitions.
+- Export calibrated models, label audits and held-out metrics for pangenome
+  annotation. The default annotation workflow continues to use packaged models.
+
+See the [project training guide](docs/project-training.md) for inputs and commands.
 
 Configure the input paths in
 [`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).
@@ -34,6 +37,8 @@ See the [changelog](CHANGELOG.md) for version history.
 - Build evidence-derived annotations from RNA reads or BAMs and protein sequences.
 - Reuse existing prediction and evidence annotations.
 - Combine annotations with **Original**, **Linear**, or **Nonlinear** merging.
+- Optionally [train and update project-specific merge models](docs/project-training.md)
+  from annotated assemblies for pangenome annotation.
 - Export annotations with transcript provenance and input fingerprints.
 - Assess annotations against a reference or with BUSCO using the supplied utilities.
 

@@ -14,6 +14,15 @@ merge selection, and workflow configuration. Optional dependencies may cause
 some tests to be skipped. Unit tests use small fixtures and do not require full
 genomes or prediction checkpoints.
 
+`test_project_training.py` covers reference-only labels, stop-codon conventions,
+grouped and frozen update partitions, cumulative fitting, immutable versions,
+failed-update preservation, provenance checks and loading trained models through
+the existing merge API. With Snakemake it also checks the real training feature
+DAG; with DIAMOND/gffread it generates real features, fits both model types and
+merges annotations. These integration checks run in the existing CPU workflow CI.
+With the full Linux evidence toolchain it also runs both project CLI commands
+on bundled real RNA/protein evidence plus controlled labeled loci.
+
 Run a focused test file while making a change:
 
 ```bash

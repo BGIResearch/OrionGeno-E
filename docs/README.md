@@ -12,6 +12,7 @@ Start with the [project quick start](../README.md).
 | Configure, run, resume, or reuse stages | [Workflow guide](../workflow/README.md) |
 | Adjust prediction and evidence settings | [Parameter guide](oriongeno-parameter-guide.md) |
 | Select a merge mode | [Evidence merge guide](evidence-merge-guide.md) |
+| Train/update project models for a pangenome | [Project training](project-training.md) |
 | Interpret annotations and tables | [Output reference](outputs.md) |
 | Configure and audit pseudogene candidates | [Pseudogene candidates](pseudogene-candidates.md) |
 | Assess an annotation | [Annotation assessment](assessment.md) |

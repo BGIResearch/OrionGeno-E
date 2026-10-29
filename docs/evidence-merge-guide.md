@@ -53,7 +53,7 @@ consumer requires strictly GFF3 attributes on every record.
 
 ## Linear and Nonlinear
 
-Linear and Nonlinear use their corresponding packaged merge assets. Install the
+Linear and Nonlinear use their corresponding packaged merge assets by default. Install the
 optional dependency in the annotation environment:
 
 ```bash

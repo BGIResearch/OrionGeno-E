@@ -3,6 +3,11 @@
 The Snakemake workflow connects sequence prediction, external evidence, optional
 prediction QC, and final annotation merging. Run commands from the repository root.
 
+For optional supervised project models, use the
+[`project-train` / `project-update` guide](../docs/project-training.md). Select an
+exported version with `evidence_merge.mode` and `evidence_merge.merge_model` in
+each target config; the annotation workflow needs no target reference labels.
+
 ## Configure and launch
 
 Install the [runtime](../docs/installation.md), prepare your
