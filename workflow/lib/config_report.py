@@ -225,6 +225,7 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
             ),
             "trusted_annotations": merge_config.get("trusted_annotations", []),
             "candidate_annotations": merge_config.get("candidate_annotations", []),
+            "candidate_processing": merge_config.get("candidate_processing", "rules"),
             "utr_annotations": merge_config.get("utr_annotations", []),
             "rna_transcripts": merge_config.get("rna_transcripts", []),
             "rna_junction_stats": merge_config.get("rna_junction_stats", []),

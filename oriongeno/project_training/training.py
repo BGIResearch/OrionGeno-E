@@ -77,8 +77,8 @@ def _metrics(labels, probabilities, threshold):
         "precision": float(precision_score(labels, predicted, zero_division=0)),
         "recall": float(recall_score(labels, predicted, zero_division=0)),
         "f1": float(f1_score(labels, predicted, zero_division=0)),
-        "roc_auc": float(roc_auc_score(labels, probabilities)),
-        "average_precision": float(average_precision_score(labels, probabilities)),
+        "roc_auc": float(roc_auc_score(labels, probabilities)) if len(set(labels)) == 2 else None,
+        "average_precision": float(average_precision_score(labels, probabilities)) if sum(labels) else None,
         "brier_score": float(brier_score_loss(labels, probabilities)),
         "confusion_matrix_true_rows_0_1": confusion_matrix(labels, predicted, labels=[0, 1]).tolist(),
     }
@@ -134,21 +134,36 @@ def fit_models(rows, modes, output, seed):
                 if not np.isfinite(probabilities).all():
                     raise ValueError(f"{mode} returned invalid calibrated probabilities.")
                 report["partitions"][name] = _metrics(labels, probabilities, threshold)
+            if any("source_key" in row for row in rows):
+                validation = [row for row in rows if row["split"] == "validation"]
+                report["validation_by_source"] = {}
+                for label in sorted({row.get("source_label", "OrionGeno") for row in validation}):
+                    selected = [row for row in validation if row.get("source_label", "OrionGeno") == label]
+                    matrix = np.array([row["values"] for row in selected])
+                    probabilities = calibrator.predict(model.predict_proba(matrix)[:, 1])
+                    report["validation_by_source"][label] = _metrics(np.array([row["label"] for row in selected]), probabilities, threshold)
             report["estimator"] = type(model.steps[-1][1] if hasattr(model, "steps") else model).__name__
             with (output / f"{mode.lower()}.pkl").open("wb") as stream:
-                pickle.dump({"model": model, "calibrator": calibrator, "threshold": threshold,
-                             "feature_columns": list(FEATURE_COLUMNS)}, stream, protocol=4)
+                bundle = {"model": model, "calibrator": calibrator, "threshold": threshold,
+                          "feature_columns": list(FEATURE_COLUMNS)}
+                if any("source_key" in row for row in rows):
+                    bundle["training_prediction_scope"] = "all_predictions"
+                    bundle["training_prediction_sources"] = sorted({row.get("source_label", "OrionGeno") for row in rows if row["label"] is not None})
+                pickle.dump(bundle, stream, protocol=4)
             reports[mode] = report
     return reports
 
 
 def write_training_table(rows, path):
-    columns = ["assembly", "transcript_id", "label", "reason", "group", "split", *FEATURE_COLUMNS]
+    identity = ["assembly", "transcript_id", "label", "reason", "group", "split"]
+    if any("source_key" in row for row in rows):
+        identity.extend(["source_key", "source_label", "query_id"])
+    columns = [*identity, *FEATURE_COLUMNS]
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=columns, delimiter="\t")
         writer.writeheader()
         for row in rows:
-            value = {key: row.get(key, "") for key in columns[:6]}
+            value = {key: row.get(key, "") for key in identity}
             value.update(zip(FEATURE_COLUMNS, ("" if number != number else number for number in row["values"])))
             writer.writerow(value)
 

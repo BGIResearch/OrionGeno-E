@@ -1,4 +1,4 @@
-# OrionGeno-E v1.0.5
+# OrionGeno-E v1.0.6
 
 **Eukaryotic genome annotation from DNA sequence, RNA evidence, and homologous proteins.**
 
@@ -11,16 +11,17 @@ processing, and annotation merging.
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
 
-## v1.0.5 changes
+## v1.0.6 changes
 
-- Train project-specific Linear and Nonlinear merge models from one or more
-  annotated assemblies with the optional `project-train` command.
-- Add annotated assemblies and refit cumulative project models with
-  `project-update`, preserving previous model versions and data partitions.
-- Export calibrated models, label audits and held-out metrics for pangenome
-  annotation. The default annotation workflow continues to use packaged models.
+- Opt external candidates into coding QC, repair, full features and learned
+  selection with `evidence_merge.candidate_processing: full`.
+- Preserve source identities, isolate transcript IDs and prevent duplicate
+  predictions from independently supporting one another.
+- Include external candidates in project training and updating, with
+  source-specific validation. Default candidate processing remains `rules`.
 
-See the [project training guide](docs/project-training.md) for inputs and commands.
+See [full candidate processing](docs/candidate-processing.md) and the
+[project training guide](docs/project-training.md) for inputs and commands.
 
 Configure the input paths in
 [`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).
@@ -37,6 +38,8 @@ See the [changelog](CHANGELOG.md) for version history.
 - Build evidence-derived annotations from RNA reads or BAMs and protein sequences.
 - Reuse existing prediction and evidence annotations.
 - Combine annotations with **Original**, **Linear**, or **Nonlinear** merging.
+- Optionally apply [full prediction processing](docs/candidate-processing.md) to
+  external candidate annotations, preserving their sources.
 - Optionally [train and update project-specific merge models](docs/project-training.md)
   from annotated assemblies for pangenome annotation.
 - Export annotations with transcript provenance and input fingerprints.

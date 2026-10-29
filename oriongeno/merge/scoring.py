@@ -38,7 +38,9 @@ from .transcripts import (
     transcript_intron_signature,
     transcript_orf_signature,
     transcript_phase_signature,
+    transcript_ref_key,
 )
+from .predictions import is_prediction_source
 
 
 def decision_metrics_for_ref(
@@ -82,6 +84,12 @@ def decision_metrics_for_ref(
     independent_annotation_cds_support_keys = {
         source_key for source_key in annotation_cds_support_keys if source_key != ref.source.key
     }
+    if evidence.prediction_scope:
+        own_vote = evidence.source_vote_groups.get(ref.source.key)
+        independent_annotation_cds_support_keys = {
+            key for key in independent_annotation_cds_support_keys
+            if evidence.source_vote_groups.get(key, key) != own_vote
+        }
     cross_source_cds_support = bool(independent_annotation_cds_support_keys)
     protein_cds_support = bool(protein_cds_labels)
     nonredundant_annotation_cds_support_keys = set(independent_annotation_cds_support_keys)
@@ -99,6 +107,13 @@ def decision_metrics_for_ref(
     evidence_independent_source_count = len(nonredundant_annotation_cds_support_keys) + len(
         protein_cds_labels
     )
+    if evidence.prediction_scope:
+        cds_support_source_count = len({
+            evidence.source_vote_groups.get(key, key) for key in annotation_cds_support_keys
+        }) + len(protein_cds_labels)
+        evidence_independent_source_count = len({
+            evidence.source_vote_groups.get(key, key) for key in nonredundant_annotation_cds_support_keys
+        }) + len(protein_cds_labels)
 
     supported_introns = 0
     rna_supported_introns = 0
@@ -166,7 +181,10 @@ def decision_metrics_for_ref(
     best_overlap = protein_overlap_records.get(best_protein, (0, 0.0, 0.0))
     rna_support = rna_intron_supported or rna_span_supported
     utr_support = transcript_has_utr(transcript) or rna_utr_supported
-    splice_qc = evidence.splice_qc.get(transcript.transcript_id, {})
+    splice_qc = (
+        evidence.prediction_splice_qc.get(transcript_ref_key(ref), {})
+        if evidence.prediction_scope else evidence.splice_qc.get(transcript.transcript_id, {})
+    )
     splice_confidence = splice_qc.get("confidence", "")
 
     if rna_splice_support:
@@ -197,7 +215,7 @@ def decision_metrics_for_ref(
         protein_score_contribution = 0.0
 
     source_prior_score_contribution = (
-        gating.trusted_prior if ref.source.role == SOURCE_ROLE_TRUSTED else 0.0
+        gating.trusted_prior if ref.source.role == SOURCE_ROLE_TRUSTED or ref.source.prediction is True else 0.0
     )
     cross_source_score_contribution = (
         gating.cross_source_exact_cds_bonus if cross_source_exact_cds_score_support else 0.0
@@ -234,7 +252,7 @@ def decision_metrics_for_ref(
         )
     )
     model_score_contribution = (
-        splice_score_contribution if ref.source.key.endswith("oriongeno") else 0.0
+        splice_score_contribution if is_prediction_source(ref.source) else 0.0
     )
 
     relationships: list[dict[str, object]] = []

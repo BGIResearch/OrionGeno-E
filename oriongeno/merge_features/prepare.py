@@ -41,7 +41,9 @@ from .splice import extract_splice
 
 
 def specs(values, role="candidate"):
-    return [parse_annotation_cli_spec(value, role=role, index=i) for i, value in enumerate(values)]
+    return [AnnotationInputSpec(value["path"], value.get("label", f"{role.upper()}{i}"), role)
+            if isinstance(value, dict) else parse_annotation_cli_spec(value, role=role, index=i)
+            for i, value in enumerate(values)]
 
 
 def structural_metrics(config, genome):
@@ -179,6 +181,10 @@ def input_paths(config):
     paths = [config[key] for key in ("oriongeno", "evidence", "genome", "pwm", "splice_qc_scores")]
     if config.get("proteins"):
         paths.append(config["proteins"])
+    if config.get("policy", {}).get("candidate_processing") == "full":
+        count_path = config.get("prediction_splice_qc", {}).get("training_introns")
+        if count_path:
+            paths.append(count_path)
     for sample in config["samples"]:
         paths.extend([sample["gtf"], *sample.get("junctions", [])])
     for key in (
@@ -208,7 +214,12 @@ def prepare_features(config, features_path, manifest_path, threads=1):
             genome = load_genome(stream)
         models = annotation_models(config["oriongeno"])
         protein = {}
-        if any(m["CDS"] for m in models.values()):
+        extra = {}
+        if config.get("policy", {}).get("candidate_processing") == "full":
+            from .predictions import build_full_rows
+
+            rows, protein, extra = build_full_rows(config, genome, work, threads)
+        elif any(m["CDS"] for m in models.values()):
             protein = extract_protein(
                 config["oriongeno"], config["genome"], config.get("proteins", ""), work, threads
             )
@@ -233,6 +244,7 @@ def prepare_features(config, features_path, manifest_path, threads=1):
         if fingerprints != {p: _sha256_file(p) for p in paths}:
             raise ValueError("An evidence input changed during feature preparation.")
         manifest = {
+            **extra,
             "reference_labels_read": False,
             "tool_sha256": {
                 name: _sha256_file(shutil.which(name))

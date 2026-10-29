@@ -8,7 +8,6 @@ from .annotation import (
     read_annotation,
 )
 from .constants import (
-    ORIONGENO_SOURCE_LABEL,
     TRANSCRIPT_FEATURES,
 )
 from .models import (
@@ -20,6 +19,7 @@ from .transcripts import (
     transcript_has_utr,
     transcript_orf_signature,
 )
+from .predictions import is_prediction_source
 
 
 def evidence_utr_replacements(
@@ -59,7 +59,7 @@ def evidence_utr_replacements(
 
 
 def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows):
-    """Decorate selected OrionGeno models from one CDS-compatible RNA molecule.
+    """Decorate selected prediction models from one CDS-compatible RNA molecule.
 
     Selection scores remain pre-decoration evidence. CDS records and phases are
     untouched. RNA abundance ranks donors; endpoint distance breaks ties before
@@ -104,7 +104,7 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
     rows = {(x["source_key"], x["transcript_id"]): x for x in decision_rows}
     updated = 0
     for source in sources:
-        if source.label != ORIONGENO_SOURCE_LABEL:
+        if not is_prediction_source(source):
             continue
         for tid in sorted(selected[source.key]):
             t = source.annotation.transcripts[tid]

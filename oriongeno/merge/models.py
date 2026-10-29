@@ -25,7 +25,7 @@ class TranscriptCodingQc:
 
 @dataclass(frozen=True)
 class CodingQcRepair:
-    """A CDS transplant that repaired one OrionGeno transcript in place."""
+    """A CDS transplant that repaired one prediction transcript in place."""
 
     original_qc: TranscriptCodingQc
     repaired_qc: TranscriptCodingQc
@@ -79,6 +79,8 @@ class SourceAnnotation:
     role: str = SOURCE_ROLE_TRUSTED
     order: int = 0
     drop_indices: set[int] = field(default_factory=set)
+    prediction: bool | None = None
+    vote_group: str = ""
 
 
 @dataclass
@@ -148,3 +150,6 @@ class DecisionEvidenceIndex:
     protein_alignment_segments: dict[EvidenceRecordRef, tuple[tuple[int, int], ...]] = field(
         default_factory=dict
     )
+    prediction_scope: bool = False
+    source_vote_groups: dict[str, str] = field(default_factory=dict)
+    prediction_splice_qc: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)

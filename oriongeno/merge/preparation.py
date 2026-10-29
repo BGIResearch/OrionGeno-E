@@ -47,6 +47,10 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     decision_gating = request.policy.decision_gating
     oriongeno_coding_qc = request.policy.oriongeno_coding_qc
     mode = normalize_merge_mode(mode)
+    if request.policy.candidate_processing not in {"rules", "full"}:
+        raise ValueError("candidate_processing must be rules or full.")
+    if request.policy.candidate_processing == "full" and mode == MERGE_MODE_ORIGINAL:
+        raise ValueError("Full candidate processing requires Linear or Nonlinear.")
     if candidate_min_support_sources < 1:
         raise ValueError("candidate_min_support_sources must be >= 1.")
     if decision_gating.candidate_rna_min_introns < 1:
@@ -149,6 +153,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
             decision_min_score=decision_min_score,
             decision_gating=decision_gating,
             oriongeno_coding_qc=oriongeno_coding_qc,
+            candidate_processing=request.policy.candidate_processing,
         ),
     )
     return request, coding_qc_genome

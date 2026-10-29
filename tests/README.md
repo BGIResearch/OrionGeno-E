@@ -23,6 +23,11 @@ merges annotations. These integration checks run in the existing CPU workflow CI
 With the full Linux evidence toolchain it also runs both project CLI commands
 on bundled real RNA/protein evidence plus controlled labeled loci.
 
+`test_full_candidate_processing.py` covers opt-in candidate coding QC/repair,
+source/ID isolation, shared GFF3 children, GTF stop conventions, duplicate votes,
+learned admission and external-source training. Its Linux integration test runs
+project training, cumulative updating and annotation through the real toolchain.
+
 Run a focused test file while making a change:
 
 ```bash

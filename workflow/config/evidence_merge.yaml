@@ -223,6 +223,7 @@ oriongeno_splice_qc:
 # Repair keeps the OrionGeno exon/intron model and identity, transplants CDS only
 # from a compatible coding-QC-passing evidence transcript, then validates it again.
 # Remaining failures can still be classified/replaced or removed conservatively.
+# These same controls also apply to candidate_annotations when candidate_processing is full.
 oriongeno_model_qc:
   # Automatically enabled for Linear/Nonlinear. Original preserves structures.
   enabled: false
@@ -301,6 +302,9 @@ evidence_merge:
   #     path: /path/to/annotation_a.gtf
   trusted_annotations: []
   candidate_annotations: []
+  # Set full to apply prediction coding QC/repair, full features and the selected
+  # Linear/Nonlinear model to candidate_annotations while preserving sources.
+  candidate_processing: rules
   utr_annotations: []
   # Linear/Nonlinear raw evidence. Leave these empty when enable_external_evidence_run
   # is true to use the workflow-generated defaults:

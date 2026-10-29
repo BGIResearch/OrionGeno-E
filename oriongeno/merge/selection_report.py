@@ -11,6 +11,7 @@ from .scoring import (
 from .transcripts import (
     transcript_ref_key,
 )
+from .predictions import is_prediction_source
 
 
 def finalize_decision_rows(sources, refs, metrics_by_key, selected):
@@ -26,7 +27,7 @@ def finalize_decision_rows(sources, refs, metrics_by_key, selected):
         is_deferred_model = (
             not is_selected
             and metrics.get("reason") == "decision_score_below_threshold"
-            and ref.source.key.endswith("oriongeno")
+            and is_prediction_source(ref.source)
             and not bool(metrics.get("rna_support"))
             and not bool(metrics.get("protein_support"))
             and not bool(metrics.get("cross_source_cds_support"))
@@ -56,6 +57,24 @@ def summarize_selection(refs, selected, decision_rows, coding, arbitration, evid
     coding_qc_repairs = coding.repairs
     coding_qc_by_key = coding.results
     coding_qc_replacements = coding.replacements
+    prediction_qc = {}
+    if evidence.prediction_scope:
+        for ref in refs:
+            if not ref.source.prediction or ref.source.key in prediction_qc:
+                continue
+            key = ref.source.key
+            results = {k: result for k, result in coding.results.items() if k[0] == key}
+            prediction_qc[key] = {
+                "source_label": ref.source.label,
+                "passed": sum(result.status == "pass" for result in results.values()),
+                "failed": sum(result.status == "fail" for result in results.values()),
+                "repaired": sum(k[0] == key for k in coding.repairs),
+                "replaced": sum(k[0] == key for k in coding.replacements),
+            }
+        primary = {ref.source.key for ref in refs if ref.source.order == 0}
+        coding_qc_repairs = {key: value for key, value in coding_qc_repairs.items() if key[0] in primary}
+        coding_qc_by_key = {key: value for key, value in coding_qc_by_key.items() if key[0] in primary}
+        coding_qc_replacements = {key: value for key, value in coding_qc_replacements.items() if key[0] in primary}
     selected_count_by_role = {
         role: sum(
             1 for ref in refs if ref.source.role == role and transcript_ref_key(ref) in selected
@@ -169,4 +188,7 @@ def summarize_selection(refs, selected, decision_rows, coding, arbitration, evid
         "protein_evidence_introns": len(evidence.protein_introns),
         "splice_qc_transcripts": len(evidence.splice_qc),
     }
+    if evidence.prediction_scope:
+        integration_stats.update(candidate_processing="full", prediction_coding_qc_by_source=prediction_qc,
+                                 splice_qc_transcripts=len(evidence.prediction_splice_qc))
     return integration_stats

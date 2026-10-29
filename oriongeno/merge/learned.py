@@ -15,9 +15,9 @@ import pickle
 from pathlib import Path
 
 from ..merge_modes import MERGE_MODE_LINEAR
-from .constants import ORIONGENO_SOURCE_LABEL
 from .provenance import _sha256_file
 from .transcripts import transcript_orf_signature, transcript_ref_key
+from .predictions import is_prediction_source, prediction_queries, query_registry
 
 
 from .learned_schema import FEATURE_COLUMNS
@@ -100,7 +100,7 @@ def validate_feature_manifest(inputs):
 class LearnedSelector:
     """One predictor per merge, with CDS representatives fixed before repairs."""
 
-    def __init__(self, inputs, mode, sources):
+    def __init__(self, inputs, mode, sources, *, full=False):
         # Keep sklearn optional for Original. Loading an explicitly supplied model
         # is the only deserialization boundary; never download a model implicitly.
         try:
@@ -116,6 +116,8 @@ class LearnedSelector:
             ) from exc
 
         manifest = validate_feature_manifest(inputs)
+        if (manifest.get("candidate_processing", "rules") == "full") != full:
+            raise ValueError("Merge feature candidate_processing differs from this run; regenerate features.")
         with open(inputs.merge_model_path, "rb") as handle:
             bundle = pickle.load(handle)
         if not isinstance(bundle, dict) or not {
@@ -160,8 +162,20 @@ class LearnedSelector:
             self.features[tid] = values
         raw_models = sources[0].annotation.transcripts
         cds_models = {tid: m for tid, m in raw_models.items() if m.cds_segments}
+        self.ref_queries = {(sources[0].key, tid): tid for tid in cds_models}
+        self.splice_qc = {}
+        if full:
+            queries = prediction_queries(sources)
+            if manifest.get("prediction_queries") != query_registry(queries):
+                raise ValueError("Full prediction feature identities differ from the current sources; regenerate features.")
+            cds_models = {query: model for query, (_, model) in queries.items()}
+            self.ref_queries = {(source.key, model.transcript_id): query for query, (source, model) in queries.items()}
+            self.splice_qc = manifest.get("prediction_splice_qc", {})
+            if set(self.splice_qc) != set(queries) or any(not isinstance(row, dict) for row in self.splice_qc.values()):
+                raise ValueError("Full prediction features require per-query splice-QC records.")
         if set(self.features) != set(cds_models) or manifest.get("rows") != len(rows):
-            raise ValueError("Merge features must cover every raw OrionGeno CDS transcript exactly once.")
+            target = "prediction" if full else "OrionGeno"
+            raise ValueError(f"Merge features must cover every raw {target} CDS transcript exactly once.")
         self.raw_signatures = {tid: transcript_orf_signature(m) for tid, m in cds_models.items()}
         self.evidence_signatures = {
             transcript_orf_signature(m) for m in sources[1].annotation.transcripts.values()
@@ -191,11 +205,17 @@ class LearnedSelector:
             "scope": "Coding-valid unrepaired OrionGeno CDS absent from raw Evidence; shared structure handling and locus ranking remain fixed.",
             "reference_labels_read": False,
         }
+        if full:
+            self.metadata.update(
+                candidate_processing="full", prediction_sources=[source.label for source in sources if source.prediction],
+                scope="Coding-valid unrepaired prediction CDS absent from raw Evidence; shared CDS representatives across prediction sources.",
+                model_training_scope=bundle.get("training_prediction_scope", "OrionGeno"),
+            )
 
     def applies(self, ref, coding_result, repair):
-        tid = ref.transcript.transcript_id
+        tid = self.ref_queries.get(transcript_ref_key(ref))
         return (
-            ref.source.label == ORIONGENO_SOURCE_LABEL
+            is_prediction_source(ref.source)
             and tid in self.raw_signatures
             and self.raw_signatures[tid] not in self.evidence_signatures
             and coding_result is not None and coding_result.status == "pass"
@@ -203,7 +223,7 @@ class LearnedSelector:
         )
 
     def admit(self, ref, metrics, selected):
-        tid = ref.transcript.transcript_id
+        tid = self.ref_queries[transcript_ref_key(ref)]
         # These three predictors originate in the live evidence index. Reject an
         # obsolete cache instead of mixing evidence conditions or score policies.
         current = {

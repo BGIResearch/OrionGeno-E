@@ -332,9 +332,10 @@ def build_splice_qc_rows(
     training_intron_count: int | None = None,
     junction_threshold: float = 4.0,
     high_margin: float = 4.0,
+    genome: dict[str, str] | None = None,
 ) -> tuple[list[str], list[SpliceQcRow], dict[str, int | str | float]]:
     original_lines, transcripts = parse_prediction_annotation(annotation_lines)
-    genome = load_genome(genome_lines)
+    genome = load_genome(genome_lines) if genome is None else genome
     hmms = _load_hmms(hmm_lines) if (hmm_lines is not None) else None
     transcript_gff = _normalized_transcript_gff(transcripts)
     raw_scores = _score_transcripts(

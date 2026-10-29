@@ -109,6 +109,11 @@ def validate_config(config: Mapping[str, Any]) -> list[str]:
         "evidence_merge.candidate_annotations",
         errors,
     )
+    candidate_processing = merge_config.get("candidate_processing", "rules")
+    if candidate_processing not in ("rules", "full"):
+        errors.append("evidence_merge.candidate_processing must be rules or full.")
+    if candidate_processing == "full" and merge_mode not in LEARNED_MERGE_MODES:
+        errors.append("Full candidate processing requires evidence_merge.mode: Linear or Nonlinear.")
     _annotation_source_list(
         merge_config.get("utr_annotations", []),
         "evidence_merge.utr_annotations",

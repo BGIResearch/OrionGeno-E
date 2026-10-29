@@ -132,6 +132,7 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
             ("merge_summary", summary_path),
         ],
         parameters={
+            **({"candidate_processing": "full"} if request.policy.candidate_processing == "full" else {}),
             "candidate_min_support_sources": candidate_min_support_sources,
             "decision_min_score": decision_min_score,
             "decision_gating": asdict(decision_gating),

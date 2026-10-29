@@ -46,6 +46,7 @@ def source_fingerprints(assembly, cache=None):
     cache = {} if cache is None else cache
     paths = [assembly[key] for key in ("genome", "reference", "proteins", "rnaseq_list")]
     paths.extend(path for sample in assembly["rna_samples"] for path in sample["files"])
+    paths.extend(item["path"] for item in assembly.get("candidate_annotations", []))
     if assembly.get("oriongeno_gff"):
         paths.append(assembly["oriongeno_gff"])
     else:
@@ -82,14 +83,14 @@ def source_fingerprints(assembly, cache=None):
 def load_manifest(path):
     path = Path(path).expanduser().resolve()
     value = read_document(path)
-    unknown = set(value) - {"assemblies", "checkpoint"}
+    unknown = set(value) - {"assemblies", "checkpoint", "candidate_processing"}
     if unknown:
         raise ValueError(f"Unknown project manifest fields: {sorted(unknown)}")
     items = value.get("assemblies")
     if not isinstance(items, list) or not items:
         raise ValueError("A project manifest requires a nonempty assemblies list.")
     result, seen, cache = [], set(), {}
-    allowed = {"id", "genome", "reference", "rnaseq_list", "proteins", "checkpoint", "oriongeno_gff"}
+    allowed = {"id", "genome", "reference", "rnaseq_list", "proteins", "checkpoint", "oriongeno_gff", "candidate_annotations", "candidate_processing"}
     for item in items:
         if not isinstance(item, dict) or set(item) - allowed:
             raise ValueError(f"Invalid assembly fields; allowed: {sorted(allowed)}")
@@ -100,6 +101,24 @@ def load_manifest(path):
             raise ValueError(f"Duplicate assembly id: {identifier}")
         seen.add(identifier)
         assembly = {"id": identifier}
+        processing = item.get("candidate_processing", value.get("candidate_processing", "rules"))
+        if processing not in ("rules", "full"):
+            raise ValueError("candidate_processing must be rules or full.")
+        candidates = item.get("candidate_annotations", [])
+        if not isinstance(candidates, list):
+            raise ValueError(f"Assembly {identifier}: candidate_annotations must be a list.")
+        if candidates and processing != "full":
+            raise ValueError("Project candidate training requires candidate_processing: full.")
+        if processing == "full":
+            assembly["candidate_processing"] = "full"
+            assembly["candidate_annotations"] = []
+            for index, candidate in enumerate(candidates, 1):
+                if (not isinstance(candidate, dict) or set(candidate) - {"path", "label"}
+                        or not isinstance(candidate.get("label"), str) or not candidate["label"].strip()):
+                    raise ValueError("Each project candidate annotation requires label and path.")
+                assembly["candidate_annotations"].append({
+                    "label": candidate["label"], "path": checked_path(candidate.get("path"), path.parent),
+                })
         for key in ("genome", "reference", "rnaseq_list", "proteins"):
             if key not in item:
                 raise ValueError(f"Assembly {identifier} requires {key}.")

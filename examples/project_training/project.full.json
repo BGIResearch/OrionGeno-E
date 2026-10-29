@@ -1,0 +1,16 @@
+{
+  "candidate_processing": "full",
+  "assemblies": [
+    {
+      "id": "donor_A",
+      "genome": "/data/donor/genome.fna",
+      "reference": "/data/donor/reference.gff3",
+      "rnaseq_list": "/data/donor/rna.list",
+      "proteins": "/data/homologs.faa",
+      "oriongeno_gff": "/data/donor/oriongeno.gff3",
+      "candidate_annotations": [
+        {"label": "BRAKER", "path": "/data/donor/braker.gtf"}
+      ]
+    }
+  ]
+}

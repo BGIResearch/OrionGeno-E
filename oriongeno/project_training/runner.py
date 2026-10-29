@@ -45,6 +45,8 @@ def workflow_config(assembly, directory, cores, devices, env_prefix):
         config["oriongeno_gff"] = assembly["oriongeno_gff"]
     if env_prefix:
         config["env_prefix"] = env_prefix
+    if assembly.get("candidate_processing") == "full":
+        config["evidence_merge"].update(candidate_processing="full", candidate_annotations=assembly.get("candidate_annotations", []))
     return config
 
 
@@ -60,6 +62,10 @@ def prepare_assembly(assembly, directory, args):
                 raise ValueError(f"Existing feature run has different {key}: {directory}")
         if previous["external_evidence"]["proteins"] != assembly["proteins"]:
             raise ValueError(f"Existing feature run has different proteins: {directory}")
+        for key in ("candidate_processing", "candidate_annotations"):
+            default = "rules" if key == "candidate_processing" else []
+            if previous.get("evidence_merge", {}).get(key, default) != config["evidence_merge"].get(key, default):
+                raise ValueError(f"Existing feature run has different {key}: {directory}")
     save_json(config_path, config)
     rna_text = "".join(" ".join([*sample["files"], sample["tag"]]) + "\n"
                        for sample in assembly["rna_samples"])
@@ -96,6 +102,8 @@ def prepare_assembly(assembly, directory, args):
         )},
     )
     manifest = validate_feature_manifest(inputs)
+    if manifest.get("candidate_processing", "rules") != assembly.get("candidate_processing", "rules"):
+        raise ValueError("Project feature candidate_processing does not match the assembly manifest.")
     reference_hash = assembly["fingerprints"][assembly["reference"]]
     if reference_hash in manifest["inputs"].values() or any(
         Path(path).resolve() == Path(assembly["reference"]).resolve() for path in input_paths(spec)
@@ -216,11 +224,15 @@ def run_project(args, incoming):
                                     "maximum-F1 threshold on calibration, final metrics on validation.",
                         "grouping": "Reference genes, identical reference proteins and identical candidate CDS; "
                                     "previous split assignments are frozen on update."}
+            full_predictions = any(assembly.get("candidate_processing") == "full" for assembly in assemblies)
+            if full_predictions:
+                metadata["candidate_processing"] = "full"
             save_json(staged / "training_manifest.json", metadata)
             for mode in modes:
-                save_json(staged / f"annotation.{mode.lower()}.json", {
-                    "evidence_merge": {"mode": mode, "merge_model": str(destination / f"{mode.lower()}.pkl")}
-                })
+                overlay = {"mode": mode, "merge_model": str(destination / f"{mode.lower()}.pkl")}
+                if full_predictions:
+                    overlay["candidate_processing"] = "full"
+                save_json(staged / f"annotation.{mode.lower()}.json", {"evidence_merge": overlay})
             artifacts = {path.name: _sha256_file(path) for path in staged.iterdir() if path.is_file()}
             save_json(staged / "artifacts.json", artifacts)
             # Detect changes throughout evidence generation, labeling and fitting.

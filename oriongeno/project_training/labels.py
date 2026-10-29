@@ -20,6 +20,7 @@ from ..merge.config import OrionGenoCodingQc
 from ..merge.learned_schema import FEATURE_COLUMNS
 from ..merge.models import SourceAnnotation, TranscriptBundle, TranscriptRef
 from ..merge.transcripts import transcript_orf_signature
+from ..merge.predictions import configured_sources, prediction_queries
 
 
 def sequence_key(sequence):
@@ -187,16 +188,27 @@ def build_labels(assembly_id, reference, spec, features_path):
     evidence = read_annotation(spec["evidence"])
     shared = {transcript_orf_signature(m) for m in evidence.transcripts.values() if m.cds_segments}
     features = read_features(features_path)
-    if set(features) != {tid for tid, model in raw.transcripts.items() if model.cds_segments}:
-        raise ValueError("Training features must cover every raw OrionGeno CDS exactly once.")
+    full = spec.get("policy", {}).get("candidate_processing") == "full"
+    models = {tid: (None, model) for tid, model in raw.transcripts.items() if model.cds_segments}
+    if full:
+        sources = configured_sources(spec)
+        models = prediction_queries(sources)
+        shared = {transcript_orf_signature(model) for model in sources[1].annotation.transcripts.values() if model.cds_segments}
+    if set(features) != set(models):
+        target = "prediction" if full else "OrionGeno"
+        raise ValueError(f"Training features must cover every raw {target} CDS exactly once.")
     seen, rows = set(), []
-    for tid, model in raw.transcripts.items():
-        if not model.cds_segments:
-            continue
+    for query, (source, model) in models.items():
+        tid = model.transcript_id
         signature = transcript_orf_signature(model)
         row = {"assembly": assembly_id, "transcript_id": tid, "label": None,
-               "reason": "", "links": [], "values": features[tid]}
+               "reason": "", "links": [], "values": features[query]}
+        if full:
+            row.update(source_key=source.key, source_label=source.label, query_id=query)
         rows.append(row)
+        if full and explicit_annotation_class(TranscriptRef(source, model)):
+            row["reason"] = "declared_noncoding_or_pseudogene"
+            continue
         if signature in shared:
             row["reason"] = "shared_with_raw_evidence"
             continue

@@ -135,7 +135,7 @@ Optional sources in learned modes use repeatable `LABEL=PATH` arguments:
 | Argument | Use |
 | --- | --- |
 | `--trusted-annotation` | Additional trusted annotation subject to shared selection rules. |
-| `--candidate-annotation` | Additional candidates requiring structural support. |
+| `--candidate-annotation` | Additional candidates; structural-support rules by default, optional full prediction processing. |
 | `--utr-annotation` | Same-CDS UTR decoration of selected structures. |
 | `--rna-transcripts` | RNA transcript structures. |
 | `--protein-alignments` | Protein-to-genome alignment structures. |
@@ -146,6 +146,12 @@ and strong structural support:
 at least two exact-CDS sources including the candidate itself, or full RNA
 junction coverage across at least two introns, by default. Partial protein-intron
 support or broad RNA overlap alone does not satisfy this structural gate.
+
+Set `evidence_merge.candidate_processing: full` (CLI:
+`--candidate-processing full`) to give these candidates prediction coding QC,
+repair, complete features and learned selection while preserving their sources.
+See [full candidate processing](candidate-processing.md) for identity handling,
+duplicate evidence and project training. The default remains `rules`.
 
 ## Loci and provenance
 

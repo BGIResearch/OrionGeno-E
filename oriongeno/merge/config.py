@@ -68,6 +68,7 @@ class MergePolicy:
     decision_min_score: float = DEFAULT_DECISION_MIN_SCORE
     decision_gating: DecisionGating = DEFAULT_DECISION_GATING
     oriongeno_coding_qc: OrionGenoCodingQc = DEFAULT_ORIONGENO_CODING_QC
+    candidate_processing: str = "rules"
 
 
 # The workflow and CLI use the same policy values with this one spelling alias.
@@ -80,6 +81,7 @@ DECISION_OPTION_NAMES = MappingProxyType(
 MERGE_DEFAULTS = MappingProxyType(
     {
         "mode": MERGE_MODE_ORIGINAL,
+        "candidate_processing": "rules",
         "candidate_min_support_sources": DEFAULT_CANDIDATE_MIN_SUPPORT_SOURCES,
         "decision_min_score": DEFAULT_DECISION_MIN_SCORE,
         **{

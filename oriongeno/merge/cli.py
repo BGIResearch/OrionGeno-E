@@ -41,7 +41,7 @@ def build_evidence_merge_parser(prog: str = "main.py evidence-merge") -> argpars
         description=(
             "Merge OrionGeno prediction GFF/GTF with external evidence annotations. "
             "Original (default) retains structures and applies same-CDS UTR replacement. "
-            "Linear and Nonlinear select sequence-only CDS candidates using a fitted "
+            "Linear and Nonlinear select eligible prediction CDS candidates using a fitted "
             "logistic regression or gradient boosting model and matched feature table."
         ),
     )
@@ -71,7 +71,7 @@ def build_evidence_merge_parser(prog: str = "main.py evidence-merge") -> argpars
         default=[],
         metavar="LABEL=PATH",
         help=(
-            "Candidate GFF/GTF annotation used for agreement rescue. Can be repeated. "
+            "Candidate GFF/GTF annotation for agreement rescue or optional full prediction processing. Can be repeated. "
             "Requires --mode Linear or Nonlinear."
         ),
     )
@@ -145,11 +145,11 @@ def build_evidence_merge_parser(prog: str = "main.py evidence-merge") -> argpars
     parser.add_argument(
         "--coding-qc-genome",
         default="",
-        help="Genome FASTA used to validate OrionGeno CDS sequence integrity.",
+        help="Genome FASTA used to validate prediction CDS sequence integrity.",
     )
     add_policy_arguments(parser)
     parser.add_argument("--merge-model", default="", help="Fitted model.pkl for Linear or Nonlinear.")
-    parser.add_argument("--merge-features", default="", help="Reference-free complete-evidence features.tsv matching both input annotations.")
+    parser.add_argument("--merge-features", default="", help="Reference-free complete-evidence features.tsv matching all declared annotations and evidence.")
     parser.add_argument("--merge-features-manifest", default="", help="Feature manifest; defaults to completion.json beside the feature table.")
     parser.add_argument("--quiet", action="store_true", help="Suppress merge summary logging.")
     return parser
@@ -215,6 +215,7 @@ def run_evidence_merge(args: argparse.Namespace) -> dict[str, object]:
                 decision_min_score=args.decision_min_score,
                 decision_gating=decision_gating_from_namespace(args),
                 oriongeno_coding_qc=coding_qc_from_namespace(args),
+                candidate_processing=args.candidate_processing,
             ),
         )
     )

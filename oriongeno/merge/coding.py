@@ -26,6 +26,7 @@ from .transcripts import (
     transcript_intron_signature,
     transcript_ref_key,
 )
+from .predictions import coding_prediction, is_prediction_source
 
 _REVERSE_COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
 
@@ -296,11 +297,11 @@ def repair_coding_models(
     genome: dict[str, str],
     config: OrionGenoCodingQc,
 ) -> dict[tuple[str, str], CodingQcRepair]:
-    """Repair failed OrionGeno CDS records from compatible coding evidence."""
+    """Repair failed prediction CDS records from compatible coding evidence."""
     candidates_by_intron: dict[tuple[tuple[str, str, int, int], ...], list[TranscriptRef]] = {}
     candidates_by_bucket: dict[tuple[str, str, int], list[TranscriptRef]] = {}
     for candidate in refs:
-        if candidate.source.key.endswith("oriongeno") or candidate.source.role == SOURCE_ROLE_UTR:
+        if is_prediction_source(candidate.source) or candidate.source.role == SOURCE_ROLE_UTR:
             continue
         if _replacement_class(candidate, genome=genome, config=config) != "protein_coding":
             continue
@@ -319,7 +320,7 @@ def repair_coding_models(
 
     repairs: dict[tuple[str, str], CodingQcRepair] = {}
     for ref in refs:
-        if not ref.source.key.endswith("oriongeno"):
+        if not coding_prediction(ref):
             continue
         original_qc = evaluate_transcript_coding_qc(ref.transcript, genome, config)
         if original_qc.status == "pass":
@@ -397,12 +398,12 @@ def find_coding_replacements(
     qc_by_key: dict[tuple[str, str], TranscriptCodingQc] = {}
     replacements: dict[tuple[str, str], tuple[tuple[str, str], str]] = {}
     replacement_origins: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    orion_refs = [ref for ref in refs if ref.source.key.endswith("oriongeno")]
+    orion_refs = [ref for ref in refs if coding_prediction(ref)]
     intron_index: dict[tuple[tuple[str, str, int, int], ...], list[tuple[TranscriptRef, str]]] = {}
     single_exon_index: dict[tuple[str, str, int], list[tuple[TranscriptRef, str]]] = {}
     interval_bucket_bp = 100_000
     for candidate in refs:
-        if candidate.source.key.endswith("oriongeno") or candidate.source.role == SOURCE_ROLE_UTR:
+        if is_prediction_source(candidate.source) or candidate.source.role == SOURCE_ROLE_UTR:
             continue
         replacement_class = _replacement_class(
             candidate,

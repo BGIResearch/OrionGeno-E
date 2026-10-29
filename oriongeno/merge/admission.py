@@ -10,6 +10,7 @@ from .selection_coding import attach_coding_metrics
 from .transcripts import (
     transcript_ref_key,
 )
+from .predictions import is_prediction_source
 
 
 def admit_transcript(ref, metrics, selected, coding, policy, *, learned=None):
@@ -37,7 +38,8 @@ def admit_transcript(ref, metrics, selected, coding, policy, *, learned=None):
         candidate_exact_cds_support or candidate_rna_structure_support
     )
     candidate_structure_hard_drop = (
-        ref.source.role == SOURCE_ROLE_CANDIDATE and not candidate_strong_structure_support
+        ref.source.role == SOURCE_ROLE_CANDIDATE and ref.source.prediction is not True
+        and not candidate_strong_structure_support
     )
     metrics["candidate_exact_cds_support"] = candidate_exact_cds_support
     metrics["candidate_required_independent_sources"] = candidate_required_independent_sources
@@ -58,7 +60,7 @@ def admit_transcript(ref, metrics, selected, coding, policy, *, learned=None):
         gating.model_splice_rescues_low
         and is_high_conf
         and ref.source.role != SOURCE_ROLE_UTR
-        and ref.source.key.endswith("oriongeno")
+        and is_prediction_source(ref.source)
         and not bool(metrics.get("rna_support"))
         and not bool(metrics.get("protein_support"))
         and float(metrics["decision_score"]) < min_score
@@ -66,16 +68,17 @@ def admit_transcript(ref, metrics, selected, coding, policy, *, learned=None):
     metrics["model_splice_high_rescue"] = model_high_rescue
     coding_qc_failed = coding_result is not None and coding_result.status == "fail"
     is_coding_qc_replacement = bool(replacement_origins)
+    coding_prefix = "prediction" if ref.source.prediction is True and ref.source.order != 0 else "oriongeno"
     if coding_qc_failed and coding_qc.drop_unrepaired:
         metrics["action"] = "drop"
         if replacement is not None:
-            metrics["reason"] = "oriongeno_coding_qc_replaced"
+            metrics["reason"] = coding_prefix + "_coding_qc_replaced"
         else:
-            metrics["reason"] = "oriongeno_coding_qc_unrepaired"
+            metrics["reason"] = coding_prefix + "_coding_qc_unrepaired"
     elif repair is not None:
         selected.add(key)
         metrics["action"] = "select"
-        metrics["reason"] = "oriongeno_coding_qc_repaired"
+        metrics["reason"] = coding_prefix + "_coding_qc_repaired"
     elif is_coding_qc_replacement:
         selected.add(key)
         metrics["action"] = "select"

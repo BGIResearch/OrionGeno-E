@@ -31,6 +31,13 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
         "coding_qc": MODEL_QC_CONFIG,
     }
     MERGE_FEATURE_SPEC_PATH = str(Path(MERGE_FEATURES).parent / "preparation.json")
+    if MERGE_CONFIG.get("candidate_processing", "rules") == "full":
+        MERGE_FEATURE_SPEC["prediction_splice_qc"] = {
+            "training_introns": SPLICE_QC_TRAINING_INTRONS,
+            "training_intron_count": SPLICE_QC_TRAINING_INTRON_COUNT,
+            "junction_threshold": SPLICE_QC_CONFIG.get("junction_threshold", 4),
+            "high_margin": SPLICE_QC_CONFIG.get("high_margin", 4),
+        }
 
     rule oriongeno_merge_feature_config:
         output:
@@ -70,7 +77,10 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
             code=sorted(str(p) for module in ("merge_features", "merge")
                         for p in (REPO_ROOT / "oriongeno" / module).glob("*.py")) +
                  [str(REPO_ROOT / "oriongeno" / "evidence_tools" / name)
-                  for name in ("transcript_tools.py", "fasta_io.py", "sequence_utils.py")],
+                  for name in ("transcript_tools.py", "fasta_io.py", "sequence_utils.py")] +
+                 ([str(REPO_ROOT / "oriongeno" / "evidence_tools" / "prediction_splice_qc.py"),
+                   str(REPO_ROOT / "oriongeno" / "cds_conventions.py")]
+                  if MERGE_CONFIG.get("candidate_processing") == "full" else []),
         output:
             features=MERGE_FEATURES,
             manifest=MERGE_FEATURES_MANIFEST,

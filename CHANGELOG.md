@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.0.6
+
+- Add optional `evidence_merge.candidate_processing: full` for external predictions
+  to receive coding QC, evidence-guided repair, full features and learned selection.
+- Preserve source identities with namespaced IDs, share identical-CDS learned
+  representatives, and prevent duplicate predictions from voting for one another.
+- Support external candidate sources in project training and updating, including
+  source-specific validation and full-mode annotation overlays.
+- Keep the default candidate-processing mode and annotation behavior unchanged.
+
 ## v1.0.5
 
 - Add optional `project-train` and `project-update` commands for supervised

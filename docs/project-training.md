@@ -10,6 +10,10 @@ These commands train the existing CDS admission classifiers, not the DNA
 sequence predictor. They do not change CDS repair, shared-structure handling,
 locus arbitration, pseudogene discovery, or final-output rules.
 
+To include external predictions in both feature generation and supervised
+training, opt into [full candidate processing](candidate-processing.md). The
+ordinary primary-only input manifest and annotation defaults remain unchanged.
+
 ## Inputs and environment
 
 Use the existing Linux evidence-workflow environment and a source checkout with
@@ -103,9 +107,11 @@ only as far as the existing 53-column merge feature table. The reference path
 is never passed to that workflow. Completion manifests retain
 `reference_labels_read: false`; a separate training stage then reads the reference.
 
-Training is restricted to coding-valid, unrepaired raw OrionGeno CDS absent
+By default, training is restricted to coding-valid, unrepaired raw OrionGeno CDS absent
 from raw Evidence. Duplicate raw CDS representatives count once. External
 coding replacement donors are outside this raw OrionGeno training set.
+With `candidate_processing: full`, the same labeling scope also covers external
+prediction sources, deduplicating identical raw CDS across all predictions.
 
 | Label | Definition |
 | --- | --- |
@@ -185,8 +191,10 @@ evidence_merge:
 
 Run this through the ordinary [workflow](../workflow/README.md). No target
 reference annotation is needed. Model type and `mode` must match. Existing
-prediction reuse remains available. The generated `annotation.*.json` files
-contain only the two merge settings, for combining with a target's config.
+prediction reuse remains available. By default, generated `annotation.*.json` files
+contain the two merge settings, for combining with a target's config.
+Models trained with full candidate processing additionally select that option
+in their generated overlay; target candidate files are supplied separately.
 Use an explicit version path consistently across a pangenome cohort.
 
 The portable model bundles contain the fitted estimator, isotonic calibrator,

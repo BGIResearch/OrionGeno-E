@@ -56,6 +56,7 @@ def _strict_exact_cds_hybrid_pair(
         ref
         for ref in refs
         if ref.source.label == ORIONGENO_SOURCE_LABEL
+        and (ref.source.prediction is None or ref.source.order == 0)
         and metrics_by_key[transcript_ref_key(ref)].get("coding_qc_status") == "pass"
         and not bool(metrics_by_key[transcript_ref_key(ref)].get("coding_qc_repair_applied"))
     ]
@@ -63,6 +64,7 @@ def _strict_exact_cds_hybrid_pair(
         ref
         for ref in refs
         if ref.source.label == EVIDENCE_SOURCE_LABEL and transcript_has_utr(ref.transcript)
+        and (ref.source.prediction is None or ref.source.order == 1)
     ]
     if not oriongeno_refs or not evidence_refs:
         return None

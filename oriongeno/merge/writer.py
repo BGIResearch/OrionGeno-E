@@ -165,7 +165,12 @@ def write_clustered_annotation_records(
             ),
         ):
             stats = stats_by_source[ref.source.key]
-            for record_index in sorted(ref.transcript.record_indices - ref.source.drop_indices):
+            record_indices = sorted(ref.transcript.record_indices - ref.source.drop_indices)
+            if ref.source.prediction is not None:
+                record_indices.sort(key=lambda index: (
+                    ref.source.annotation.records[index].fields[2] not in TRANSCRIPT_FEATURES, index
+                ))
+            for record_index in record_indices:
                 record = ref.source.annotation.records[record_index]
                 if record.fields[2] == "gene":
                     continue

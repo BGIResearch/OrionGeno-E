@@ -35,6 +35,10 @@ class PolicyOption:
 
 POLICY_OPTIONS = (
     PolicyOption(
+        "candidate_processing", "candidate_processing", str, "rules",
+        "Candidate handling: rules (default) or full prediction QC, repair and learned selection.",
+    ),
+    PolicyOption(
         "candidate_min_support_sources",
         "candidate_min_support_sources",
         int,
@@ -244,6 +248,8 @@ def add_policy_arguments(parser: argparse.ArgumentParser) -> None:
             kwargs["action"] = argparse.BooleanOptionalAction
         else:
             kwargs["type"] = option.value_type
+        if option.name == "candidate_processing":
+            kwargs["choices"] = ("rules", "full")
         parser.add_argument(option.flag, **kwargs)
 
 

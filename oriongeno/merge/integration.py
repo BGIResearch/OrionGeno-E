@@ -9,9 +9,7 @@ from ..merge_modes import (
     MERGE_MODE_ORIGINAL,
 )
 from .annotation import (
-    normalize_annotation_spec,
     read_annotation,
-    read_source_annotation,
     records_to_drop_for_replacements,
     records_to_drop_for_unselected,
 )
@@ -20,14 +18,12 @@ from .constants import (
     EVIDENCE_SOURCE_LABEL,
     ORIONGENO_ID_PREFIX,
     ORIONGENO_SOURCE_LABEL,
-    SOURCE_ROLE_CANDIDATE,
     SOURCE_ROLE_TRUSTED,
 )
 from .evidence import (
     build_decision_evidence_index,
 )
 from .models import (
-    AnnotationInputSpec,
     SourceAnnotation,
 )
 from .provenance import (
@@ -38,6 +34,7 @@ from .provenance import (
 )
 from .request import MergeRequest
 from .learned import LearnedSelector
+from .predictions import configure_evidence, load_sources, prediction_queries, unique_specs
 from .selection import (
     select_decision_transcripts,
 )
@@ -118,45 +115,22 @@ def integrate_learned(request: MergeRequest, output_handle, summary, coding_qc_g
         f"# OrionGeno evidence merge: {request.policy.mode} using RNA/protein/splice "
         "support followed by trimmed-CDS locus reconstruction.\n"
     )
-    specs = [
-        AnnotationInputSpec(
-            path=oriongeno_path,
-            label=ORIONGENO_SOURCE_LABEL,
-            role=SOURCE_ROLE_TRUSTED,
-            key="oriongeno",
-            id_prefix=ORIONGENO_ID_PREFIX,
-        ),
-        AnnotationInputSpec(
-            path=evidence_path,
-            label=EVIDENCE_SOURCE_LABEL,
-            role=SOURCE_ROLE_CANDIDATE,
-            key="evidence",
-            id_prefix=EVIDENCE_ID_PREFIX,
-        ),
-        *trusted_annotations,
-        *candidate_annotations,
-        *utr_annotations,
-    ]
-    normalized_specs = [
-        normalize_annotation_spec(
-            spec,
-            fallback_key=f"source_{index}",
-            fallback_label=f"SOURCE{index}",
-            fallback_prefix=f"SOURCE{index}",
-            order=index,
-        )
-        for index, spec in enumerate(specs)
-    ]
-    sources = [
-        read_source_annotation(spec, order=index) for index, spec in enumerate(normalized_specs)
-    ]
-    learned = LearnedSelector(request.inputs, request.policy.mode, sources)
+    full = request.policy.candidate_processing == "full"
+    sources = load_sources(oriongeno_path, evidence_path, trusted_annotations,
+                           candidate_annotations, utr_annotations, full=full)
+    learned = LearnedSelector(request.inputs, request.policy.mode, sources, full=full)
+    if full:
+        prediction_paths = [source.annotation.path for source in sources if source.prediction]
+        rna_transcripts = unique_specs(rna_transcripts, exclude=prediction_paths)
+        protein_alignments = unique_specs(protein_alignments, exclude=prediction_paths)
     decision_evidence = build_decision_evidence_index(
         rna_transcripts=rna_transcripts,
         rna_junction_stats=rna_junction_stats,
         protein_alignments=protein_alignments,
         splice_qc_scores=splice_qc_scores_path,
     )
+    if full:
+        configure_evidence(decision_evidence, sources, prediction_queries(sources), learned.splice_qc)
     (
         selected_by_source,
         decision_stats,
