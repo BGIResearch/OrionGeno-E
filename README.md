@@ -1,4 +1,4 @@
-# OrionGeno-E v1.0.3
+# OrionGeno-E v1.0.4
 
 **Eukaryotic genome annotation from DNA sequence, RNA evidence, and homologous proteins.**
 
@@ -11,16 +11,13 @@ processing, and annotation merging.
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
 
-## v1.0.3 changes
+## v1.0.4 changes
 
-- Configure pseudogene homology thresholds; workflow defaults require identity and query
-  coverage strictly greater than 80%.
-- Discover disabling events directly from raw PAF/CIGAR projections and a dedicated
-  protein-to-genome search that includes single-exon parents, both enabled by default.
-- Audit event support, intact projections, and coding conflicts while preserving
-  supported coding isoforms and retaining uncertain loci for review.
-- Export parent projections, event coordinates, and input fingerprints, and carry
-  supported pseudogene labels through evidence export into the final merged GFF.
+- Validate current merge inputs and recorded feature-generation dependencies
+  before reusing a feature table.
+- Pass the resolved SwissProt protein source to automatic merge-feature preparation.
+- Clarify exact-boundary gene-locus grouping and coverage limits on pseudogene
+  fragment joining.
 
 Configure the input paths in
 [`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).

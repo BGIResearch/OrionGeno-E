@@ -70,9 +70,13 @@ supported pseudogenes.
 
 Clustering uses actual homologous blocks on the same sequence and strand.
 Overlapping intron spans do not join unrelated loci. A representative prevents
-transitive overlap bridges; nearby fragments of the same protein may join when
-their query coordinates and genomic ordering are compatible. Duplicate protein
-IDs and duplicate source records do not add support.
+transitive overlap bridges. Fragment joining is considered only after each
+alignment passes the identity, query-coverage and aligned-length thresholds.
+The default 90% per-alignment query coverage excludes complementary short
+fragments before clustering, so they cannot be recovered by fragment joining
+with the default settings. For alignments that pass the filters, nearby fragments
+of the same protein may join when their query coordinates and genomic ordering
+are compatible. Duplicate protein IDs and duplicate source records do not add support.
 Projections sharing the same disabling coordinates may consolidate at 50%
 reciprocal block overlap, accommodating different parent isoform lengths.
 Substantial overlap without a shared event still uses the stricter 80% rule.

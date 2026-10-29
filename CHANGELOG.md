@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.0.4
+
+- Validate fingerprints for current merge inputs and recorded feature-generation
+  dependencies while allowing unchanged declared inputs to move.
+- Pass the resolved SwissProt source to automatic merge-feature preparation.
+- Document exact-boundary locus grouping and the per-alignment coverage limits
+  on pseudogene fragment joining.
+
 ## v1.0.3
 
 - Parameterize pseudogene candidate identity and query coverage, defaulting to

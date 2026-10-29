@@ -14,7 +14,11 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
         "oriongeno": ORIONGENO_GFF,
         "evidence": EVIDENCE_GFF,
         "genome": config["genome"],
-        "proteins": EVIDENCE_CONFIG.get("proteins") or EVIDENCE_CONFIG.get("swissprot", ""),
+        "proteins": (
+            EVIDENCE_CONFIG.get("proteins")
+            or EVIDENCE_CONFIG.get("swissprot")
+            or EVIDENCE_PROTEIN_SOURCE_FASTA
+        ),
         "pwm": SPLICE_QC_HMM,
         "splice_qc_scores": MERGE_DECISION_SPLICE_QC_SCORES,
         "samples": MERGE_FEATURE_SAMPLES,

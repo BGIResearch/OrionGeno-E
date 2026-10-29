@@ -107,6 +107,13 @@ the merge run. The full workflow generates both automatically.
 For direct commands, reuse the files produced by Snakemake. The loader checks
 input fingerprints, table integrity, transcript coverage, and evidence consistency.
 Incompatible inputs produce an error instead of silently selecting another mode.
+The fingerprints cover the current annotations, coding-QC genome and supplied
+RNA/protein/splice evidence, together with recorded feature-generation inputs
+such as sample GTFs, junction tables, search proteins and the splice PWM.
+Declared merge inputs can move if their contents are unchanged. Other generation
+inputs must remain readable at their recorded paths with matching contents.
+Regenerate the features after changing these inputs. Completion manifests must
+fingerprint every required dependency.
 
 ## Coding QC and shared structural rules
 
@@ -145,8 +152,12 @@ support or broad RNA overlap alone does not satisfy this structural gate.
 Original gene rows are rebuilt. CDS-bearing transcripts group by same-sequence,
 same-strand CDS block overlap. Blocks of at least 18 nt (1-based inclusive
 coordinates) are trimmed by 8 nt from both ends before grouping; shorter blocks
-remain unchanged. UTR or transcript-span overlap alone does not merge distinct
-coding loci. CDS-less transcripts use available same-source gene grouping.
+remain unchanged. Partial UTR or transcript-span overlap alone does not merge
+distinct coding loci. After CDS clustering, an exact-boundary rule combines
+components with the same sequence, strand, start and end into one gene, even if
+their CDS blocks are disjoint; every retained transcript and CDS model is preserved.
+CDS-less transcripts use available same-source gene grouping before this
+exact-boundary rule is applied.
 
 Rebuilt genes use the `OREV` prefix. Source prefixes distinguish input transcript
 IDs. A gene's `merged_sources` describes its contributing sources; it does not

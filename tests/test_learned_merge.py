@@ -9,6 +9,7 @@ import pytest
 from merge_fixtures import make_learned_request
 from oriongeno.merge import MergeInputs, MergeOutputs, MergePolicy, MergeRequest, OrionGenoCodingQc, merge_annotation_files
 from oriongeno.merge.provenance import _sha256_file
+from oriongeno.merge.models import AnnotationInputSpec
 
 
 def request_at(tmp_path):
@@ -113,4 +114,73 @@ def test_missing_transcript_row_is_not_imputed_as_missing_evidence(tmp_path):
     manifest.update(rows=0, features_sha256=_sha256_file(features))
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="every raw OrionGeno CDS transcript"):
+        merge_annotation_files(request)
+
+
+@pytest.mark.parametrize("dependency", ["genome", "rna", "protein", "splice"])
+def test_changed_evidence_is_rejected_before_overwriting_output(tmp_path, dependency):
+    request = request_at(tmp_path)
+    if dependency == "genome":
+        path = request.inputs.coding_qc_genome_path
+        changed = ">c\nATGGGGGGGTAA\n"
+    elif dependency == "splice":
+        path = tmp_path / "splice.tsv"
+        path.write_text("transcript_id\tconfidence\tselected_score\nt\thigh\t8\n")
+        changed = path.read_text().replace("\t8\n", "\t9\n")
+        request = replace(request, inputs=replace(request.inputs, splice_qc_scores_path=path))
+    else:
+        path = tmp_path / f"{dependency}.gff"
+        path.write_text(
+            'c\tX\tmRNA\t1\t12\t.\t+\t.\tID=r;TPM=1;Identity=0.8\n'
+            'c\tX\texon\t1\t12\t.\t+\t.\tParent=r\n'
+            + ('c\tX\tCDS\t1\t12\t.\t+\t0\tParent=r\n' if dependency == "protein" else "")
+        )
+        changed = path.read_text().replace("TPM=1", "TPM=100").replace("Identity=0.8", "Identity=0.9")
+        key = "rna_transcripts" if dependency == "rna" else "protein_alignments"
+        request = replace(request, inputs=replace(
+            request.inputs, **{key: [AnnotationInputSpec(path, dependency.upper())]}
+        ))
+    request = make_learned_request(request)
+    request.outputs.output_path.write_text("previous result\n")
+    path.write_text(changed)
+    with pytest.raises(ValueError, match="Merge features do not match"):
+        merge_annotation_files(request)
+    assert request.outputs.output_path.read_text() == "previous result\n"
+
+
+@pytest.mark.parametrize("removed", [False, True])
+def test_recorded_sample_dependencies_must_remain_current(tmp_path, removed):
+    request = make_learned_request(request_at(tmp_path))
+    sample = tmp_path / "sample.gtf"
+    sample.write_text('c\tRNA\ttranscript\t1\t12\t.\t+\t.\ttranscript_id "r"; TPM "1";\n')
+    manifest_path = tmp_path / "completion.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["inputs"][str(sample)] = _sha256_file(sample)
+    manifest_path.write_text(json.dumps(manifest))
+    if removed:
+        sample.unlink()
+    else:
+        sample.write_text(sample.read_text().replace('TPM "1"', 'TPM "100"'))
+    with pytest.raises(ValueError, match="recorded input"):
+        merge_annotation_files(request)
+
+
+@pytest.mark.parametrize("dependency", ["oriongeno_path", "coding_qc_genome_path"])
+def test_unchanged_declared_inputs_can_be_relocated(tmp_path, dependency):
+    request = make_learned_request(request_at(tmp_path))
+    original = getattr(request.inputs, dependency)
+    relocated = original.with_name("relocated_" + original.name)
+    original.rename(relocated)
+    request = replace(request, inputs=replace(request.inputs, **{dependency: relocated}))
+    merge_annotation_files(request)
+    assert "\tmRNA\t" in request.outputs.output_path.read_text()
+
+
+def test_annotation_only_manifest_cannot_validate_the_current_genome(tmp_path):
+    request = make_learned_request(request_at(tmp_path))
+    manifest_path = tmp_path / "completion.json"
+    manifest = json.loads(manifest_path.read_text())
+    del manifest["inputs"][str(request.inputs.coding_qc_genome_path)]
+    manifest_path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="Coding-QC genome"):
         merge_annotation_files(request)

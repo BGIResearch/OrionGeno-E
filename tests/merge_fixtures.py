@@ -63,10 +63,18 @@ def make_learned_request(request, *, mode="Linear", probability=0.8, threshold=0
         writer.writeheader()
         writer.writerows(rows)
     manifest = directory / "completion.json"
+    dependency_paths = [inputs.oriongeno_path, inputs.evidence_path]
+    dependency_paths.extend(path for path in (
+        inputs.coding_qc_genome_path, inputs.splice_qc_scores_path,
+    ) if path)
+    for specs in (inputs.rna_transcripts, inputs.protein_alignments,
+                  inputs.trusted_annotations, inputs.candidate_annotations,
+                  inputs.utr_annotations):
+        dependency_paths.extend(spec.path for spec in specs)
     manifest.write_text(json.dumps({
         "rows": len(rows), "reference_labels_read": False,
         "features_sha256": _sha256_file(features),
-        "inputs": {str(path): _sha256_file(path) for path in (inputs.oriongeno_path, inputs.evidence_path)},
+        "inputs": {str(path): _sha256_file(path) for path in dependency_paths},
     }))
     with threadpool_limits(limits=1):
         x = np.zeros((20, len(FEATURE_COLUMNS)))

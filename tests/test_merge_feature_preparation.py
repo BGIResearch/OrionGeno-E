@@ -3,8 +3,10 @@
 import csv
 import json
 import math
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -195,3 +197,51 @@ def test_snakemake_builds_learned_dag_from_raw_inputs(tmp_path, mode):
     assert "oriongeno_merge_features" in result.stdout
     if mode is None:
         assert "merge_nonlinear.pkl" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Snakemake shell requires bash")
+@pytest.mark.parametrize("source", ["proteins", "swissprot", "downloaded"])
+def test_workflow_passes_the_resolved_protein_source_to_features(tmp_path, source):
+    pytest.importorskip("snakemake")
+    inputs = fixture_inputs(tmp_path)
+    reads = tmp_path / "reads.fq"
+    reads.write_text("@r\nATGGCC\n+\nIIIIII\n")
+    rna_list = tmp_path / "rna.list"
+    rna_list.write_text(f"{reads} fastq\n")
+    output = tmp_path / "run"
+    evidence = {"rnaseq_list": str(rna_list), "proteins": "", "swissprot": ""}
+    if source != "downloaded":
+        evidence[source] = inputs["proteins"]
+    if source == "proteins":
+        # Explicit homologous proteins retain priority over SwissProt.
+        swissprot = tmp_path / "swissprot.fa"
+        swissprot.write_text(Path(inputs["proteins"]).read_text())
+        evidence["swissprot"] = str(swissprot)
+    config = {
+        "base_dir": str(output),
+        "validate_input_files": True,
+        "genome": inputs["genome"],
+        "enable_oriongeno_prediction": False,
+        "oriongeno_gff": inputs["oriongeno"],
+        "external_evidence": evidence,
+    }
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+    target = output / "work/merge_features/preparation.json"
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [sys.executable, "-m", "snakemake", "-s", str(root / "workflow/Snakefile"),
+         "--configfile", str(config_path), "--cores", "1", str(target)],
+        cwd=tmp_path, text=True, capture_output=True, timeout=90,
+        env=dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, (
+            str(root), os.environ.get("PYTHONPATH"),
+        )))),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    spec = json.loads(target.read_text())
+    expected = (output / "work/evidence/uniprot_sprot.fasta"
+                if source == "downloaded" else Path(inputs["proteins"]))
+    assert Path(spec["proteins"]) == expected
+    from oriongeno.merge_features.prepare import input_paths
+
+    assert str(expected) in input_paths(spec)

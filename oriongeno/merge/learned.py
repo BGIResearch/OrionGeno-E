@@ -2,8 +2,8 @@
 
 Feature tables use the reference-free conditional-merge experiment schema. They
 are explicit inputs, rather than silently running a different feature extractor
-or substituting missing evidence with zero. Existing completion manifests bind
-the table to the two raw annotations by content hash, independent of location.
+or substituting missing evidence with zero. Completion manifests bind the table
+to its annotation, genome and evidence dependencies by content hash.
 """
 
 from __future__ import annotations
@@ -37,10 +37,63 @@ def validate_feature_manifest(inputs):
         raise ValueError("Merge features must have a reference-free completion manifest.")
     if manifest.get("features_sha256") != _sha256_file(inputs.merge_features_path):
         raise ValueError("Merge feature table SHA-256 does not match its manifest.")
-    hashes = set(manifest.get("inputs", {}).values())
-    for label, path in (("OrionGeno", inputs.oriongeno_path), ("Evidence", inputs.evidence_path)):
-        if _sha256_file(path) not in hashes:
-            raise ValueError(f"Merge features do not match the current raw {label} annotation.")
+    recorded = manifest.get("inputs")
+    if not isinstance(recorded, dict) or not recorded or any(
+        not isinstance(path, str) or not path or not isinstance(digest, str) or not digest
+        for path, digest in recorded.items()
+    ):
+        raise ValueError("Merge features require input fingerprints in their completion manifest.")
+    hashes = set(recorded.values())
+    current = [
+        ("current raw OrionGeno annotation", inputs.oriongeno_path),
+        ("current raw Evidence annotation", inputs.evidence_path),
+        ("current Coding-QC genome", inputs.coding_qc_genome_path),
+        ("current splice-QC scores", inputs.splice_qc_scores_path),
+    ]
+    for label, specs in (
+        ("RNA transcripts", inputs.rna_transcripts),
+        ("protein alignments", inputs.protein_alignments),
+        ("trusted annotation", inputs.trusted_annotations),
+        ("candidate annotation", inputs.candidate_annotations),
+        ("UTR annotation", inputs.utr_annotations),
+    ):
+        current.extend((f"current {label} {spec.label}", spec.path) for spec in (specs or ()))
+
+    checked = {}
+
+    def fingerprint(path):
+        key = Path(path).resolve()
+        if key not in checked:
+            checked[key] = _sha256_file(path)
+        return checked[key]
+
+    verified = set()
+    for label, path in current:
+        if not path:
+            continue
+        try:
+            digest = fingerprint(path)
+        except OSError as exc:
+            raise ValueError(f"Merge features cannot validate the {label}: {path}") from exc
+        if digest not in hashes:
+            raise ValueError(f"Merge features do not match the {label}; regenerate the features.")
+        verified.add(digest)
+    # Declared merge inputs may move without changing content. Other generation
+    # dependencies (sample GTFs/junctions, search proteins and PWM) must still be
+    # available at their recorded paths and match their fingerprints.
+    for path, expected in recorded.items():
+        if expected in verified:
+            continue
+        try:
+            digest = fingerprint(path)
+        except OSError as exc:
+            raise ValueError(
+                f"Merge features recorded input is unavailable: {path}; regenerate the features."
+            ) from exc
+        if digest != expected:
+            raise ValueError(
+                f"Merge features recorded input has changed: {path}; regenerate the features."
+            )
     return manifest
 
 
