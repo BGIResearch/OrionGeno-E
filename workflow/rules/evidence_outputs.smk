@@ -10,7 +10,7 @@ if RUN_SWISSPROT_DOWNLOAD:
         shell:
             r"""
             mkdir -p "$(dirname {output.uniprot})" "$(dirname {log})"
-            wget --no-check-certificate \
+            wget \
                 https://ftp.uniprot.org/pub/databases/uniprot/knowledgebase/complete/uniprot_sprot.fasta.gz \
                 -O {params.gz:q} \
                 > {log:q} 2>&1

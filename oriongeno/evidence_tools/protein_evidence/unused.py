@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import TextIO
 
+from ...fasta_io import iter_fasta_entries
 from ..codon_utils import valid_start, valid_stop
 from ..sequence_utils import compat_substr, reverse_complement
 from .constants import (
@@ -15,24 +16,6 @@ from .constants import (
     OUTPUT_GENE_RE,
     UNUSED_GENE_RE,
 )
-
-
-def _read_fasta(lines: Iterable[str]) -> dict[str, str]:
-    contigs: dict[str, str] = {}
-    seq = ""
-    name = ""
-    for raw_line in lines:
-        line = raw_line.rstrip("\n")
-        if line.startswith(">"):
-            if seq:
-                contigs[name] = seq
-            name = line.split()[0][1:]
-            seq = ""
-        else:
-            seq += line
-    if seq:
-        contigs[name] = seq
-    return contigs
 
 
 def _load_similarity(lines: Iterable[str]) -> tuple[list[str], dict[str, float]]:
@@ -160,7 +143,8 @@ def filter_unused_protein_lines(
     clustered_lines: Iterable[str],
     mito_lines: Iterable[str] | None = None,
 ) -> list[str]:
-    contigs = _read_fasta(genome_lines)
+    contigs = {entry.identifier: sequence for entry in iter_fasta_entries(genome_lines)
+               if (sequence := entry.sequence)}
     unused_lines, similarity = _load_similarity(unused_protein_lines)
     protein_counts = _load_counts(count_lines)
     num_complete = _count_complete(complete_lines)

@@ -130,6 +130,41 @@ def test_negative_pair_rows_do_not_duplicate_wam_observations() -> None:
     )
 
 
+@pytest.mark.parametrize("kind,strand", [(kind, strand) for kind in ("don", "acc")
+                                      for strand in ("+", "-")])
+@pytest.mark.parametrize("position", [-50, 1, 99, 150])
+@pytest.mark.parametrize("exon_bases", [3, 5])
+def test_wam_training_ignores_incomplete_windows_without_changing_weights(
+    kind, strand, position, exon_bases,
+) -> None:
+    genome = [">chr1\n", "ACGT" * 25 + "\n"]
+    sites = [f"{site}\tchr1\t50\t{orientation}\t10\n"
+             for site in ("don", "acc") for orientation in ("+", "-")]
+    boundary = f"{kind}\tchr1\t{position}\t{strand}\t10\n"
+    assert compute_junction_score_bed_lines(genome, [*sites, boundary], exon_bases) == (
+        compute_junction_score_bed_lines(genome, sites, exon_bases)
+    )
+
+
+@pytest.mark.parametrize("kind,strand", [(kind, strand) for kind in ("don", "acc")
+                                      for strand in ("+", "-")])
+def test_wam_training_skips_contigs_shorter_than_a_window(kind, strand) -> None:
+    genome = [">short\n", "ACGTACGT\n"]
+    assert compute_junction_score_bed_lines(genome, [f"{kind}\tshort\t4\t{strand}\t1\n"]) == (
+        compute_junction_score_bed_lines(genome, [])
+    )
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+@pytest.mark.parametrize("exons", [[(1, 2), (23, 25)], [(76, 78), (99, 100)]])
+def test_gff_splice_training_skips_incomplete_boundary_pairs(strand, exons) -> None:
+    genome = [">chr1\n", "ACGT" * 25 + "\n"]
+    gff = [f"chr1\tEvidence\tmRNA\t1\t100\t.\t{strand}\t.\tID=edge\n"]
+    gff.extend(f"chr1\tEvidence\texon\t{start}\t{end}\t.\t{strand}\t.\tParent=edge\n"
+               for start, end in exons)
+    assert compute_junction_score_lines(genome, gff) == compute_junction_score_lines(genome, [])
+
+
 def test_junction_score_builder_records_donor_and_acceptor_observations() -> None:
     genome = [">chr1\n", "ACGT" * 200 + "\n"]
     gff = [

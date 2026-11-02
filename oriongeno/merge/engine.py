@@ -1,7 +1,9 @@
 """Coordinate validated integration stages and artifact publication."""
 
 import os
+import shutil
 import tempfile
+from dataclasses import replace
 
 from ..merge_modes import MERGE_MODE_ORIGINAL
 from .annotation import open_text
@@ -20,18 +22,61 @@ def merge_annotation_files(request: MergeRequest) -> dict[str, object]:
         if request.policy.mode == MERGE_MODE_ORIGINAL
         else integrate_learned
     )
-    # Invalid models/features must not truncate a previous successful annotation.
     output_path = os.fspath(request.outputs.output_path)
-    suffix = ".gff.gz" if output_path.endswith(".gz") else ".gff"
-    fd, staged = tempfile.mkstemp(prefix=".merge-", suffix=suffix,
-                                  dir=os.path.dirname(os.path.abspath(output_path)))
-    os.close(fd)
+    directories = []
+    staged_paths = {}
+    staged_outputs = {}
+    cleanup = True
     try:
-        with open_text(staged, "wt") as output_handle:
+        for name, path in vars(request.outputs).items():
+            if not path:
+                continue
+            destination = os.fspath(path)
+            if os.path.lexists(destination) and not (
+                os.path.isfile(destination) or os.path.islink(destination)
+            ):
+                raise ValueError(f"Merge output must be a regular file: {destination}")
+            parent = os.path.dirname(os.path.abspath(destination))
+            os.makedirs(parent, exist_ok=True)
+            directory = tempfile.mkdtemp(prefix=".merge-", dir=parent)
+            directories.append(directory)
+            staged = os.path.join(directory, "new.gz" if destination.endswith(".gz") else "new")
+            staged_paths[destination] = staged
+            staged_outputs[name] = staged
+        staged_request = replace(request, outputs=replace(request.outputs, **staged_outputs))
+        with open_text(staged_paths[output_path], "wt") as output_handle:
             write_header(output_handle)
-            source_stats, provenance_rows = integrate(request, output_handle, summary, coding_qc_genome)
-        os.replace(staged, output_path)
+            source_stats, provenance_rows = integrate(staged_request, output_handle, summary, coding_qc_genome)
+        if summary.get("decision_summary"):
+            summary["decision_summary"] = os.fspath(request.outputs.decision_summary_path)
+        summary = finalize_artifacts(request, summary, source_stats, provenance_rows,
+                                     artifact_paths=staged_paths)
+        manifest = os.fspath(request.outputs.run_manifest_path)
+        destinations = [path for path in staged_paths if path != manifest]
+        backups = {}
+        cleanup = False
+        try:
+            # Hide the old completion marker first; publish the new marker last.
+            for destination in [manifest, *destinations]:
+                if os.path.lexists(destination):
+                    backup = os.path.join(os.path.dirname(staged_paths[destination]), "previous")
+                    backups[destination] = backup
+                    os.replace(destination, backup)
+            for destination in [*destinations, manifest]:
+                os.replace(staged_paths[destination], destination)
+        except BaseException:
+            # Preserve recovery files if restoring the previous bundle also fails.
+            for destination, staged in staged_paths.items():
+                if not os.path.exists(staged) and os.path.lexists(destination):
+                    os.unlink(destination)
+            for destination, backup in reversed(backups.items()):
+                if os.path.lexists(backup):
+                    os.replace(backup, destination)
+            cleanup = True
+            raise
+        cleanup = True
+        return summary
     finally:
-        if os.path.exists(staged):
-            os.unlink(staged)
-    return finalize_artifacts(request, summary, source_stats, provenance_rows)
+        if cleanup:
+            for directory in directories:
+                shutil.rmtree(directory)

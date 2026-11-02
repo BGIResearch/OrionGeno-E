@@ -263,7 +263,7 @@ def build_evidence_parser(prog: str = "oriongeno external-evidence") -> argparse
         "--min-protein-length",
         default=EVIDENCE_DEFAULTS["min_protein_length"],
         type=int,
-        help="Minimum TransDecoder ORF length in amino acids.",
+        help="Minimum ORF length in amino acids.",
     )
     parser.add_argument("--functional", action="store_true", help="Run functional annotation.")
     parser.add_argument("--partial", action="store_true", help="Keep partial CDS transcripts.")

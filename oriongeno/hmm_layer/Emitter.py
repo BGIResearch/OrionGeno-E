@@ -1,4 +1,3 @@
-from enum import Enum
 import warnings
 
 import torch
@@ -188,23 +187,3 @@ class ProfileHMMEmitter(nn.Module):
     def __repr__(self):
         """Return a concise string representation."""
         return f"ProfileHMMEmitter(\n emission_init={self.emission_init[0]},\n insertion_init={self.insertion_init[0]},\n prior={self.prior},\n frozen_insertions={self.frozen_insertions}, )"
-
-
-class TemperatureMode(Enum):
-    TRAINABLE = 1
-    LENGTH_NORM = 2
-    COLD_TO_WARM = 3
-    WARM_TO_COLD = 4
-    CONSTANT = 5
-    NONE = 6
-
-    @staticmethod
-    def from_string(name):
-        return {
-            "trainable": TemperatureMode.TRAINABLE,
-            "length_norm": TemperatureMode.LENGTH_NORM,
-            "cold_to_warm": TemperatureMode.COLD_TO_WARM,
-            "warm_to_cold": TemperatureMode.WARM_TO_COLD,
-            "constant": TemperatureMode.CONSTANT,
-            "none": TemperatureMode.NONE,
-        }[name.lower()]

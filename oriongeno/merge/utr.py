@@ -70,7 +70,7 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
 
     donors = []
     by_junction = {}
-    by_molecule = {}
+    by_exon_bin = {}
     for order, spec in enumerate(rna_specs):
         annotation = read_annotation(spec.path)
         for tid, t in annotation.transcripts.items():
@@ -97,7 +97,9 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
                             pass
             index = len(donors)
             donors.append((exons, spec, tid, order, abundance))
-            by_molecule.setdefault(exons[0][:2], []).append(index)
+            for chrom, strand, start, end in exons:
+                for bucket in range(start // 16384, end // 16384 + 1):
+                    by_exon_bin.setdefault((chrom, strand, bucket), set()).add(index)
             for a, z in zip(exons, exons[1:]):
                 key = (a[0], a[1], a[3] + 1, z[2] - 1)
                 by_junction.setdefault(key, set()).add(index)
@@ -112,7 +114,7 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
             if not cds or cds[0][1] not in {"+", "-"}:
                 continue
             start, end = cds[0][2], cds[-1][3]
-            candidates = by_molecule.get(cds[0][:2], [])
+            candidates = by_exon_bin.get((*cds[0][:2], start // 16384), ())
             if len(cds) > 1:
                 sets = [
                     by_junction.get((a[0], a[1], a[3] + 1, z[2] - 1), set())

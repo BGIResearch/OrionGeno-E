@@ -59,7 +59,8 @@ def write_header(output_handle):
     )
 
 
-def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_rows):
+def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_rows, *, artifact_paths=None):
+    artifact_paths = artifact_paths or {}
     oriongeno_path = request.inputs.oriongeno_path
     evidence_path = request.inputs.evidence_path
     trusted_annotations = request.inputs.trusted_annotations
@@ -83,14 +84,14 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
     oriongeno_coding_qc = request.policy.oriongeno_coding_qc
     summary["sources"] = source_stats
     summary["records"] = sum(int(item["records"]) for item in source_stats)
-    write_provenance_tsv(provenance_tsv_path, provenance_rows)
+    write_provenance_tsv(artifact_paths.get(os.fspath(provenance_tsv_path), provenance_tsv_path), provenance_rows)
 
     if summary_path:
         summary_path = os.fspath(summary_path)
         summary_dir = os.path.dirname(os.path.abspath(summary_path))
         if summary_dir:
             os.makedirs(summary_dir, exist_ok=True)
-        with open(summary_path, "w", encoding="utf-8") as summary_handle:
+        with open(artifact_paths.get(summary_path, summary_path), "w", encoding="utf-8") as summary_handle:
             json.dump(summary, summary_handle, indent=2, sort_keys=True)
             summary_handle.write("\n")
         summary["summary"] = summary_path
@@ -122,7 +123,7 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
             input_entries.append(("learned_selector", label, path))
 
     write_run_manifest(
-        run_manifest_path,
+        artifact_paths.get(os.fspath(run_manifest_path), run_manifest_path),
         mode=mode,
         input_entries=input_entries,
         artifact_entries=[
@@ -131,6 +132,7 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
             ("decision_summary", decision_summary_path),
             ("merge_summary", summary_path),
         ],
+        artifact_paths=artifact_paths,
         parameters={
             **({"candidate_processing": "full"} if request.policy.candidate_processing == "full" else {}),
             "candidate_min_support_sources": candidate_min_support_sources,

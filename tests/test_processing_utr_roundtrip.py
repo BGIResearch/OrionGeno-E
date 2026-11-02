@@ -9,10 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
-import subprocess
-import sys
 
 import numpy as np
 import pytest
@@ -134,16 +131,3 @@ def test_processing_truth_to_transcript_and_public_gff(case, width, tmp_path):
     assert _structure(gff3)["exons"] != legacy["structure"]["exons"]
     assert _structure(gff3)["cds_with_phase"] == legacy["structure"]["cds_with_phase"]
     assert all(check["status"] == "joined" for check in predictor.boundary_checks)
-
-
-@pytest.mark.integration
-def test_optional_real_processing_regeneration():
-    processing_root = os.environ.get("ORIONGENO_PROCESSING_ROOT")
-    if not processing_root:
-        pytest.skip("Set ORIONGENO_PROCESSING_ROOT to verify fixture against the pinned real processing checkout")
-    script = FIXTURE_PATH.with_name("regenerate_processing_utr_fixtures.py")
-    result = subprocess.run(
-        [sys.executable, str(script), "--processing-root", processing_root, "--check"],
-        text=True, capture_output=True, check=False,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr

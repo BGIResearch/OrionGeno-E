@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 from oriongeno.merge.annotation import read_annotation
+from oriongeno.fasta_io import iter_fasta_entries
 
 
 def annotation_models(path):
@@ -35,14 +36,5 @@ def save(path, value):
 
 
 def fasta(path):
-    name, sequence = None, []
     with Path(path).open() as stream:
-        for line in stream:
-            if line.startswith(">"):
-                if name is not None:
-                    yield name, "".join(sequence)
-                name, sequence = line[1:].split()[0], []
-            else:
-                sequence.append(line.strip())
-    if name is not None:
-        yield name, "".join(sequence)
+        yield from ((entry.identifier, entry.sequence) for entry in iter_fasta_entries(stream))

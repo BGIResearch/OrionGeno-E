@@ -2,6 +2,7 @@
 
 import csv
 import json
+import os
 from dataclasses import replace
 
 import pytest
@@ -10,6 +11,7 @@ from merge_fixtures import make_learned_request
 from oriongeno.merge import MergeInputs, MergeOutputs, MergePolicy, MergeRequest, OrionGenoCodingQc, merge_annotation_files
 from oriongeno.merge.provenance import _sha256_file
 from oriongeno.merge.models import AnnotationInputSpec
+from oriongeno.merge.learned import feature_manifest_path
 
 
 def request_at(tmp_path):
@@ -26,6 +28,101 @@ def request_at(tmp_path):
         MergePolicy(decision_min_score=100, oriongeno_coding_qc=OrionGenoCodingQc(
             enabled=True, min_cds_nt=3, repair_with_evidence=False)),
     )
+
+
+@pytest.mark.parametrize("mode,output_name", [
+    (mode, name)
+    for mode in ("Original", "Linear", "Nonlinear")
+    for name in ("output_path", "summary_path", "provenance_tsv_path", "run_manifest_path",
+                 *(() if mode == "Original" else ("decision_summary_path",)))
+])
+def test_merge_outputs_cannot_overwrite_annotation_inputs(tmp_path, mode, output_name):
+    request = request_at(tmp_path)
+    request = (replace(request, policy=MergePolicy()) if mode == "Original" else
+               make_learned_request(request, mode=mode))
+    request.outputs.output_path.write_text("previous result\n")
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    request = replace(request, outputs=replace(
+        request.outputs, **{output_name: request.inputs.oriongeno_path},
+    ))
+    with pytest.raises(ValueError, match="Merge output .* conflicts"):
+        merge_annotation_files(request)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("other_output", ["output_path", "provenance_tsv_path",
+                                        "run_manifest_path", "decision_summary_path"])
+def test_merge_outputs_cannot_collide_with_default_audit_paths(tmp_path, other_output):
+    request = make_learned_request(request_at(tmp_path))
+    suffixes = {"provenance_tsv_path": ".provenance.tsv",
+                "run_manifest_path": ".run_manifest.json", "decision_summary_path": ".decision.tsv"}
+    path = (request.outputs.output_path if other_output == "output_path" else
+            str(request.outputs.output_path) + suffixes[other_output])
+    request = replace(request, outputs=replace(request.outputs, summary_path=path))
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="Merge output .* conflicts"):
+        merge_annotation_files(request)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("input_name", [
+    "evidence_path", "coding_qc_genome_path", "merge_model_path", "merge_features_path",
+    "merge_features_manifest_path", "trusted_annotations", "candidate_annotations",
+    "utr_annotations", "rna_transcripts", "rna_junction_stats", "protein_alignments",
+    "splice_qc_scores_path", "manifest_inputs", "recorded_feature_dependency",
+])
+def test_merge_outputs_protect_supporting_and_recorded_inputs(tmp_path, input_name):
+    request = make_learned_request(request_at(tmp_path))
+    manifest_path = feature_manifest_path(request.inputs)
+    if input_name == "merge_features_manifest_path":
+        path = manifest_path
+    elif input_name.endswith("_path"):
+        path = getattr(request.inputs, input_name)
+    else:
+        path = None
+    if path is None:
+        path = tmp_path / "support.gff"
+        path.write_text(request.inputs.oriongeno_path.read_text())
+        if input_name == "splice_qc_scores_path":
+            path.write_text("transcript_id\tconfidence\tintron_count\n")
+            value = path
+        elif input_name == "rna_junction_stats":
+            from oriongeno.evidence_tools.junction_read_stats import JUNCTION_STATS_COLUMNS
+            path.write_text("\t".join(JUNCTION_STATS_COLUMNS) + "\n")
+            value = [AnnotationInputSpec(path, "RNA")]
+        else:
+            value = [AnnotationInputSpec(path, "SUPPORT")]
+        if input_name != "recorded_feature_dependency":
+            request = replace(request, inputs=replace(request.inputs, **{input_name: value}))
+        manifest = json.loads(manifest_path.read_text())
+        manifest["inputs"][str(path)] = _sha256_file(path)
+        manifest_path.write_text(json.dumps(manifest))
+    request = replace(request, outputs=replace(request.outputs, summary_path=path))
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="Merge output .* conflicts"):
+        merge_annotation_files(request)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+@pytest.mark.parametrize("alias_kind", ["symlink", "hardlink"])
+@pytest.mark.parametrize("target", ["input", "output"])
+def test_merge_rejects_file_aliases_without_changing_existing_files(tmp_path, alias_kind, target):
+    request = replace(request_at(tmp_path), policy=MergePolicy())
+    request.outputs.output_path.write_text("previous result\n")
+    original = request.inputs.oriongeno_path if target == "input" else request.outputs.output_path
+    alias = tmp_path / "alias.gff"
+    try:
+        if alias_kind == "symlink":
+            alias.symlink_to(original)
+        else:
+            os.link(original, alias)
+    except OSError as error:
+        pytest.skip(f"Filesystem cannot create {alias_kind}: {error}")
+    request = replace(request, outputs=replace(request.outputs, summary_path=alias))
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+    with pytest.raises(ValueError, match="Merge output .* conflicts"):
+        merge_annotation_files(request)
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
 
 
 @pytest.mark.parametrize("mode", ["Linear", "Nonlinear"])

@@ -6,6 +6,7 @@ from typing import TextIO
 
 from ..annotation_io import AttributeToken, format_attributes as _format_attributes
 from .annotation import (
+    prefix_one_identifier,
     rewrite_attributes,
 )
 from .biotypes import (
@@ -115,6 +116,18 @@ def write_clustered_annotation_records(
     provenance_by_transcript: dict[tuple[str, str], dict[str, str]] | None = None,
     source_overrides_by_transcript: dict[tuple[str, str], dict[str, str]] | None = None,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
+    identifiers = {}
+    for source in sources:
+        for index, record in enumerate(source.annotation.records):
+            if index in source.drop_indices or record.fields[2] == "gene":
+                continue
+            for original_id in (record.record_id, record.transcript_id):
+                if not original_id:
+                    continue
+                identifier = prefix_one_identifier(original_id, source.id_prefix)
+                origin = (source.key, original_id)
+                if identifiers.setdefault(identifier, origin) != origin:
+                    raise ValueError(f"Output identifier {identifier!r} collision; rename the conflicting input IDs.")
     refs = kept_transcript_refs(sources)
     clusters = cluster_transcript_refs(refs)
     provenance_by_transcript = provenance_by_transcript or {}

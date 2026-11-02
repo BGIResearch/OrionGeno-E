@@ -18,7 +18,6 @@ dependencies:
   - snap
   - snakemake-minimal
   - stringtie=3.0.0
-  - transdecoder
   - wget
   - pip:
       - --extra-index-url https://download.pytorch.org/whl/cu126

@@ -29,20 +29,26 @@ def feature_manifest_path(inputs):
     )
 
 
-def validate_feature_manifest(inputs):
+def read_feature_manifest(inputs):
     manifest_path = feature_manifest_path(inputs)
     with manifest_path.open(encoding="utf-8") as handle:
         manifest = json.load(handle)
-    if manifest.get("reference_labels_read") is not False:
+    if not isinstance(manifest, dict) or manifest.get("reference_labels_read") is not False:
         raise ValueError("Merge features must have a reference-free completion manifest.")
-    if manifest.get("features_sha256") != _sha256_file(inputs.merge_features_path):
-        raise ValueError("Merge feature table SHA-256 does not match its manifest.")
     recorded = manifest.get("inputs")
     if not isinstance(recorded, dict) or not recorded or any(
         not isinstance(path, str) or not path or not isinstance(digest, str) or not digest
         for path, digest in recorded.items()
     ):
         raise ValueError("Merge features require input fingerprints in their completion manifest.")
+    return manifest
+
+
+def validate_feature_manifest(inputs):
+    manifest = read_feature_manifest(inputs)
+    if manifest.get("features_sha256") != _sha256_file(inputs.merge_features_path):
+        raise ValueError("Merge feature table SHA-256 does not match its manifest.")
+    recorded = manifest["inputs"]
     hashes = set(recorded.values())
     current = [
         ("current raw OrionGeno annotation", inputs.oriongeno_path),

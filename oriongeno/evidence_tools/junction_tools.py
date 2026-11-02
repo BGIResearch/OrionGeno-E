@@ -11,7 +11,7 @@ from typing import Iterable, TextIO
 
 from ..annotation_io import parse_attributes
 from .fasta_io import load_genome, load_transcripts_gff
-from .sequence_utils import compat_substr, reverse_complement
+from .sequence_utils import reverse_complement
 
 
 # --- compute_junction_scores_bed ---
@@ -142,6 +142,13 @@ def _hmm_lines(
     output.append("NNNNNN\n")
     return output
 
+def _training_window(seq: str, start: int, length: int) -> str:
+    """Skip incomplete genomic windows; negative coordinates must not wrap."""
+    if start < 0 or start + length > len(seq):
+        return ""
+    return seq[start : start + length]
+
+
 def compute_junction_score_bed_lines(
     genome_lines: Iterable[str], bed_lines: Iterable[str], exon_bases: int = 3
 ) -> list[str]:
@@ -172,46 +179,46 @@ def compute_junction_score_bed_lines(
             second = int(fields[3]) if kind == "pair" else first
             if strand == "+":
                 if kind in {"don", "pair"}:
-                    donor_seq = compat_substr(seq, first - exon_bases, DONOR_LENGTH).upper()
+                    donor_seq = _training_window(seq, first - exon_bases, DONOR_LENGTH).upper()
                 if kind == "acc":
-                    acceptor_seq = compat_substr(
+                    acceptor_seq = _training_window(
                         seq, first - (ACCEPTOR_LENGTH - exon_bases), ACCEPTOR_LENGTH
                     ).upper()
                 elif kind == "pair":
-                    acceptor_seq = compat_substr(
+                    acceptor_seq = _training_window(
                         seq, second - (ACCEPTOR_LENGTH - exon_bases), ACCEPTOR_LENGTH
                     ).upper()
             else:
                 if kind == "don":
                     donor_seq = reverse_complement(
-                        compat_substr(seq, first - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
+                        _training_window(seq, first - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
                     ).upper()
                 elif kind == "pair":
                     donor_seq = reverse_complement(
-                        compat_substr(seq, first - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
+                        _training_window(seq, first - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
                     ).upper()
                 if kind == "acc":
                     acceptor_seq = reverse_complement(
-                        compat_substr(seq, first - exon_bases, ACCEPTOR_LENGTH)
+                        _training_window(seq, first - exon_bases, ACCEPTOR_LENGTH)
                     ).upper()
                 elif kind == "pair":
                     acceptor_seq = reverse_complement(
-                        compat_substr(seq, second - exon_bases, ACCEPTOR_LENGTH)
+                        _training_window(seq, second - exon_bases, ACCEPTOR_LENGTH)
                     ).upper()
         else:
             start = int(fields[1])
             end = int(fields[2])
             if strand == "+":
-                donor_seq = compat_substr(seq, start - exon_bases, DONOR_LENGTH).upper()
-                acceptor_seq = compat_substr(
+                donor_seq = _training_window(seq, start - exon_bases, DONOR_LENGTH).upper()
+                acceptor_seq = _training_window(
                     seq, end - (ACCEPTOR_LENGTH - exon_bases), ACCEPTOR_LENGTH
                 ).upper()
             else:
                 donor_seq = reverse_complement(
-                    compat_substr(seq, end - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
+                    _training_window(seq, end - (DONOR_LENGTH - exon_bases), DONOR_LENGTH)
                 ).upper()
                 acceptor_seq = reverse_complement(
-                    compat_substr(seq, start - exon_bases, ACCEPTOR_LENGTH)
+                    _training_window(seq, start - exon_bases, ACCEPTOR_LENGTH)
                 ).upper()
         if donor_seq and "N" not in donor_seq and (not site_format or kind == "don"):
             _add_donor_observation(matrices, donor_seq)
@@ -337,17 +344,8 @@ def _load_transcripts_gff_cds(lines: Iterable[str]) -> tuple[dict[str, str], dic
     transcript_cds_start: dict[str, int] = {}
     transcript_cds_stop: dict[str, int] = {}
     gene_id = ""
-    exons: list[str] = []
-    cds_lines: list[str] = []
-
-    def finish_transcript() -> None:
-        if gene_id not in transcript:
-            return
-        ordered_exons = _ordered_features(exons)
-        cds_start, cds_stop = _cds_start_stop(ordered_exons, cds_lines)
-        transcript_gff[gene_id] = ordered_exons
-        transcript_cds_start[gene_id] = cds_start
-        transcript_cds_stop[gene_id] = cds_stop
+    exons: dict[str, list[str]] = {}
+    cds_lines: dict[str, list[str]] = {}
 
     for raw_line in lines:
         line = raw_line.rstrip("\n")
@@ -356,18 +354,18 @@ def _load_transcripts_gff_cds(lines: Iterable[str]) -> tuple[dict[str, str], dic
             continue
         attributes = parse_attributes(fields[8])
         if fields[2] in {"transcript", "mRNA"}:
-            finish_transcript()
-            exons = []
-            cds_lines = []
             gene_id = attributes.get("ID", "")
             transcript[gene_id] = line
-        elif fields[2] == "exon":
-            if gene_id in transcript:
-                exons.append(line)
-        elif fields[2].upper() == "CDS":
-            if gene_id in transcript:
-                cds_lines.append(line)
-    finish_transcript()
+        elif fields[2] == "exon" or fields[2].upper() == "CDS":
+            records = exons if fields[2] == "exon" else cds_lines
+            for parent in attributes.get("Parent", gene_id).split(","):
+                if parent.strip():
+                    records.setdefault(parent.strip(), []).append(line)
+    for tid in transcript:
+        transcript_gff[tid] = _ordered_features(exons.get(tid, []))
+        transcript_cds_start[tid], transcript_cds_stop[tid] = _cds_start_stop(
+            transcript_gff[tid], cds_lines.get(tid, []),
+        )
     return transcript, transcript_gff, transcript_cds_start, transcript_cds_stop
 
 def compute_junction_score_lines(
@@ -388,16 +386,16 @@ def compute_junction_score_lines(
             prev_fields = exons[index - 1].split("\t")
             seq = genome[fields[0]]
             if fields[6] == "+":
-                donor_seq = seq[int(prev_fields[4]) - 3 : int(prev_fields[4]) - 3 + DONOR_LENGTH].upper()
-                acceptor_seq = seq[
-                    int(fields[3]) - (ACCEPTOR_LENGTH - 2) : int(fields[3]) - (ACCEPTOR_LENGTH - 2) + ACCEPTOR_LENGTH
-                ].upper()
+                donor_seq = _training_window(seq, int(prev_fields[4]) - 3, DONOR_LENGTH).upper()
+                acceptor_seq = _training_window(
+                    seq, int(fields[3]) - (ACCEPTOR_LENGTH - 2), ACCEPTOR_LENGTH
+                ).upper()
             else:
-                donor_seq = seq[int(fields[3]) - (DONOR_LENGTH - 2) : int(fields[3]) - (DONOR_LENGTH - 2) + DONOR_LENGTH].upper()
-                acceptor_seq = seq[int(prev_fields[4]) - 3 : int(prev_fields[4]) - 3 + ACCEPTOR_LENGTH].upper()
+                donor_seq = _training_window(seq, int(fields[3]) - (DONOR_LENGTH - 2), DONOR_LENGTH).upper()
+                acceptor_seq = _training_window(seq, int(prev_fields[4]) - 3, ACCEPTOR_LENGTH).upper()
                 donor_seq = reverse_complement(donor_seq)
                 acceptor_seq = reverse_complement(acceptor_seq)
-            if "N" in donor_seq or "N" in acceptor_seq:
+            if not donor_seq or not acceptor_seq or "N" in donor_seq or "N" in acceptor_seq:
                 continue
             if stderr is not None:
                 stderr.write(f"DEBUG donor {donor_seq} acceptor {acceptor_seq} {fields[6]}\n")
@@ -440,8 +438,7 @@ def filter_junction_lines(genome_lines: Iterable[str], sam_lines: Iterable[str])
     junctions: dict[str, int] = {}
     junction_ori: dict[str, str] = {}
     junction_line: dict[str, str] = {}
-    line_no = 1
-    for raw_line in lines:
+    for line_no, raw_line in enumerate(lines, start=1):
         line = raw_line.rstrip("\n")
         if not re.match(r"^(@|#)", line):
             fields = line.split("\t", 6)
@@ -463,7 +460,6 @@ def filter_junction_lines(genome_lines: Iterable[str], sam_lines: Iterable[str])
                         junction_ori[key] = orientation
                         junction_line[key] = junction_line.get(key, "") + f"{line_no} "
                         offset += length
-        line_no += 1
     bad_lines: set[int] = set()
     for key, count in junctions.items():
         chrom, start_text, end_text = key.split("\t")
@@ -489,14 +485,12 @@ def filter_junction_lines(genome_lines: Iterable[str], sam_lines: Iterable[str])
             for bad_line in junction_line.get(key, "").split():
                 bad_lines.add(int(bad_line))
     output: list[str] = []
-    line_no = 1
-    for raw_line in lines:
+    for line_no, raw_line in enumerate(lines, start=1):
         if re.match(r"^(@|#)", raw_line):
             output.append(raw_line)
         else:
             if line_no not in bad_lines:
                 output.append(raw_line)
-            line_no += 1
     return output
 
 def _samtools_view_lines(path: str) -> list[str]:

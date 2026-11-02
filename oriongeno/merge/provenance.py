@@ -554,6 +554,7 @@ def write_run_manifest(
     input_entries: list[tuple[str, str, str | os.PathLike[str]]],
     artifact_entries: list[tuple[str, str | os.PathLike[str] | None]],
     parameters: dict[str, object],
+    artifact_paths: dict[str, str] | None = None,
 ) -> None:
     seen_inputs: set[tuple[str, str]] = set()
     inputs: list[dict[str, object]] = []
@@ -565,11 +566,16 @@ def write_run_manifest(
         seen_inputs.add(key)
         inputs.append(_file_fingerprint(path_text, label=label, kind=kind))
 
-    artifacts = [
-        _file_fingerprint(artifact_path, label=label, kind="artifact")
-        for label, artifact_path in artifact_entries
-        if artifact_path and os.path.exists(os.fspath(artifact_path))
-    ]
+    artifacts = []
+    artifact_paths = artifact_paths or {}
+    for label, artifact_path in artifact_entries:
+        if not artifact_path:
+            continue
+        source = artifact_paths.get(os.fspath(artifact_path), artifact_path)
+        if os.path.exists(source):
+            fingerprint = _file_fingerprint(source, label=label, kind="artifact")
+            fingerprint["path"] = os.path.abspath(artifact_path)
+            artifacts.append(fingerprint)
     manifest = {
         "operation": "evidence_guided_locus_merge",
         "merge_mode": mode,

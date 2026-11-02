@@ -168,6 +168,8 @@ exact-boundary rule is applied.
 Rebuilt genes use the `OREV` prefix. Source prefixes distinguish input transcript
 IDs. A gene's `merged_sources` describes its contributing sources; it does not
 prove identical transcript structures across sources.
+Collisions after source prefixing are rejected; rename the conflicting input IDs
+before merging.
 
 All modes write `<output>.provenance.tsv` and `<output>.run_manifest.json`.
 Learned modes write `<output>.decision.tsv` by default in both the standalone CLI

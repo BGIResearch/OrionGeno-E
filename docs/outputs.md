@@ -60,6 +60,14 @@ use `--decision-summary` to override its path. Use
 `python -m oriongeno dropped-transcripts --help` for a separate rejected-model
 export. Use `--summary` to request a merge summary.
 
+The merge stages the GFF, provenance table, decision report and optional summary
+before replacing existing files, and restores previous outputs if publication
+fails. The run manifest is published
+last and marks a complete bundle; replacement of multiple files is not a single
+filesystem transaction. If the process is killed during publication or recovery
+fails, retain the `.merge-*` directories beside the outputs: their `previous`
+files may be needed for recovery.
+
 ## Automatically prepared merge inputs
 
 Linear/Nonlinear workflow runs write `work/merge_features/features.tsv` and

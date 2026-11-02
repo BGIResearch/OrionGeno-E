@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from ..evidence_tools.fasta_io import load_genome
 from ..merge_modes import (
@@ -20,7 +21,7 @@ from .config import (
     MergePolicy,
 )
 from .request import MergeInputs, MergeOutputs, MergeRequest
-from .learned import feature_manifest_path, validate_feature_manifest
+from .learned import feature_manifest_path, read_feature_manifest
 
 
 def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str] | None]:
@@ -95,11 +96,12 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     validate_input_file(evidence_path, "external evidence")
     validate_annotation_input_path(oriongeno_path, "OrionGeno annotation")
     validate_annotation_input_path(evidence_path, "External evidence annotation")
+    feature_inputs = {}
     if mode in LEARNED_MERGE_MODES:
         validate_input_file(request.inputs.merge_model_path, "Learned merge model")
         validate_input_file(request.inputs.merge_features_path, "Learned merge features")
         validate_input_file(feature_manifest_path(request.inputs), "Merge features manifest")
-        validate_feature_manifest(request.inputs)
+        feature_inputs = read_feature_manifest(request.inputs)["inputs"]
         decision_summary_path = decision_summary_path or f"{os.fspath(output_path)}.decision.tsv"
     for spec in rna_junction_stats:
         validate_input_file(spec.path, f"RNA junction stats {spec.label}")
@@ -117,6 +119,30 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     output_path = os.fspath(output_path)
     provenance_tsv_path = os.fspath(provenance_tsv_path or f"{output_path}.provenance.tsv")
     run_manifest_path = os.fspath(run_manifest_path or f"{output_path}.run_manifest.json")
+    input_paths = [
+        oriongeno_path, evidence_path, coding_qc_genome_path, splice_qc_scores_path,
+        *learned_inputs, *feature_inputs,
+        feature_manifest_path(request.inputs) if mode in LEARNED_MERGE_MODES else None,
+        *(spec.path for spec in [*trusted_annotations, *candidate_annotations, *utr_annotations,
+                                *rna_transcripts, *rna_junction_stats, *protein_alignments,
+                                *manifest_inputs]),
+    ]
+    output_paths = [output_path, summary_path, decision_summary_path,
+                    provenance_tsv_path, run_manifest_path]
+    seen_paths = {}
+    for is_output, paths in ((False, input_paths), (True, output_paths)):
+        for path in paths:
+            if not path:
+                continue
+            resolved = Path(path).resolve()
+            if resolved.exists():
+                stat = resolved.stat()
+                identity = (stat.st_dev, stat.st_ino)
+            else:
+                identity = resolved
+            if is_output and identity in seen_paths:
+                raise ValueError(f"Merge output path {path} conflicts with {seen_paths[identity]}.")
+            seen_paths[identity] = path
     output_dir = os.path.dirname(os.path.abspath(output_path))
     if output_dir:
         os.makedirs(output_dir, exist_ok=True)

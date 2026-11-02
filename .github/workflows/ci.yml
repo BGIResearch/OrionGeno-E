@@ -86,10 +86,7 @@ jobs:
 
       - name: Run core regressions without unexpected skips
         run: |
-          # Regenerating the portable truth fixture needs a separate pinned
-          # processing checkout. Its ordinary fixture replay still runs here.
-          python -m pytest -q -ra --junitxml=core-tests.xml \
-            -k 'not test_optional_real_processing_regeneration'
+          python -m pytest -q -ra --junitxml=core-tests.xml
           python - <<'PY'
           import xml.etree.ElementTree as ET
           cases = list(ET.parse("core-tests.xml").iter("testcase"))

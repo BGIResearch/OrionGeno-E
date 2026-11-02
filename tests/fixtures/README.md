@@ -62,5 +62,4 @@ python tests/fixtures/regenerate_processing_utr_fixtures.py \
 
 Omit `--check` to update the fixture deliberately. First-time generation
 requires both checkouts. `--output PATH` selects a different artifact path.
-Alternatively set `ORIONGENO_PROCESSING_ROOT` when running pytest to enable its
-optional processing-regeneration check; otherwise that one test is skipped.
+Fixture regeneration is a manual operation and is not part of the pytest suite.
