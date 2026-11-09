@@ -9,11 +9,14 @@ all accuracy metrics are percentages. Means give each species equal weight,
 and mean F1 is the average of per-species F1 scores. Bold values mark the best
 accuracy in each column. Figures show precision and sensitivity as point estimates.
 
+Per-species scores follow manuscript Supplementary Table S4, with the full
+RefSeq reference used for human evaluation.
+
 ## Software versions
 
 | Method | Version |
 | :--- | :--- |
-| OrionGeno-E | 1.0.1 |
+| OrionGeno-E | 1.0.6 |
 | OrionGeno | 1.0.2 |
 | EviANN | 2.0.7 |
 | BRAKER4 | 0.6.0-beta |
@@ -27,10 +30,10 @@ per-species tables and CSV.
 
 | Species | Tool | Gene&nbsp;Sn | Gene&nbsp;Pr | Gene&nbsp;F1 | CDSs&nbsp;Sn | CDSs&nbsp;Pr | CDSs&nbsp;F1 | Transcript&nbsp;Sn | Transcript&nbsp;Pr | Transcript&nbsp;F1 | Time | Checkpoints |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| Mean&nbsp;(20&nbsp;species) | OrionGeno&#8209;E | **84.28** | 89.02 | **86.42** | **64.27** | 68.56 | **65.77** | **51.98** | **57.35** | **53.52** | 2:25:47 | — |
-|  | OrionGeno | 78.80 | 72.39 | 75.09 | 52.32 | **69.59** | 57.46 | 37.33 | 52.80 | 41.76 | 0:22:21 | Clade&#8209;specific |
+| Mean&nbsp;(20&nbsp;species) | OrionGeno&#8209;E | **84.28** | 89.02 | **86.42** | **64.27** | 68.56 | **65.78** | **51.98** | **57.35** | **53.52** | 2:25:47 | — |
+|  | OrionGeno | 78.80 | 72.39 | 75.09 | 52.32 | **69.59** | 57.45 | 37.33 | 52.80 | 41.76 | 0:22:21 | Clade&#8209;specific |
 |  | EviANN | 76.01 | **89.43** | 81.50 | 57.66 | 66.70 | 61.03 | 47.83 | 54.77 | 49.96 | 1:54:42 | — |
-|  | BRAKER4 | 80.23 | 75.81 | 77.33 | 57.73 | 66.78 | 60.12 | 39.50 | 52.80 | 43.65 | 18:03:23 | — |
+|  | BRAKER4 | 80.23 | 75.81 | 77.33 | 57.73 | 66.78 | 60.12 | 39.54 | 52.95 | 43.71 | 18:03:23 | — |
 |  | ANNEVO | 65.66 | 67.68 | 65.54 | 42.30 | 65.48 | 49.65 | 26.84 | 47.24 | 32.60 | 0:29:06 | Clade&#8209;specific |
 |  | Tiberius | 65.32 | 64.49 | 64.66 | 43.03 | 62.32 | 49.60 | 29.02 | 46.03 | 34.29 | 0:39:09 | Clade&#8209;specific |
 
@@ -44,11 +47,11 @@ per-species tables and CSV.
 
 | Species | Tool | Gene&nbsp;Sn | Gene&nbsp;Pr | Gene&nbsp;F1 | CDSs&nbsp;Sn | CDSs&nbsp;Pr | CDSs&nbsp;F1 | Transcript&nbsp;Sn | Transcript&nbsp;Pr | Transcript&nbsp;F1 | Time | Checkpoints |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| *Homo&nbsp;sapiens* | OrionGeno&#8209;E | **92.4** | **84.6** | **88.3** | **42.2** | 52.9 | **46.9** | **25.1** | **42.5** | **31.6** | 4:12:15 | — |
-|  | OrionGeno | 82.1 | 72.7 | 77.1 | 18.6 | **70.9** | 29.5 | 7.2 | 39.7 | 12.2 | 1:17:38 | `Mammalia` |
+| *Homo&nbsp;sapiens* | OrionGeno&#8209;E | **92.4** | **84.6** | **88.3** | **42.2** | 52.9 | **47.0** | **25.1** | **42.5** | **31.6** | 4:12:15 | — |
+|  | OrionGeno | 82.1 | 72.7 | 77.1 | 18.6 | **70.9** | 29.4 | 7.2 | 39.7 | 12.2 | 1:17:38 | `Mammalia` |
 |  | EviANN | 84.1 | 81.9 | 83.0 | 39.3 | 50.5 | 44.2 | 24.0 | 39.1 | 29.7 | 2:36:11 | — |
-|  | BRAKER4 | 78.4 | 67.1 | 72.3 | 22.3 | 62.4 | 32.9 | 9.5 | 39.3 | 15.3 | 94:39:38 | — |
-|  | ANNEVO | 73.3 | 64.3 | 68.5 | 16.5 | 62.6 | 26.1 | 7.1 | 38.8 | 12.0 | 2:32:10 | `ANNEVO_Mammalia.pt` |
+|  | BRAKER4 | 78.4 | 67.1 | 72.3 | 22.3 | 62.4 | 32.8 | 10.2 | 42.3 | 16.4 | 94:39:38 | — |
+|  | ANNEVO | 73.3 | 64.3 | 68.5 | 16.5 | 62.6 | 26.2 | 7.1 | 38.8 | 12.0 | 2:32:10 | `ANNEVO_Mammalia.pt` |
 |  | Tiberius | 72.4 | 62.2 | 66.9 | 16.4 | 60.8 | 25.8 | 6.9 | 37.1 | 11.6 | 1:58:45 | `mammalia_nosofttmasking_v2` |
 | *Mus&nbsp;musculus* | OrionGeno&#8209;E | **91.7** | **90.9** | **91.3** | **45.5** | 68.8 | **54.8** | **30.4** | **58.1** | **39.9** | 3:39:27 | — |
 |  | OrionGeno | 82.2 | 77.9 | 80.0 | 25.8 | **76.1** | 38.5 | 10.8 | 45.2 | 17.4 | 1:01:08 | `Mammalia` |

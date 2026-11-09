@@ -47,7 +47,7 @@ See the [changelog](CHANGELOG.md) for version history.
 
 ## Benchmark
 
-The benchmark compares six methods across 20 species: OrionGeno-E 1.0.1,
+The benchmark compares six methods across 20 species: OrionGeno-E 1.0.6,
 OrionGeno 1.0.2, EviANN 2.0.7, BRAKER4 0.6.0-beta, ANNEVO 2.3.3, and
 Tiberius 2.0.7. See the [benchmark results](docs/benchmark.md) for tables
 and clade-specific checkpoints.
