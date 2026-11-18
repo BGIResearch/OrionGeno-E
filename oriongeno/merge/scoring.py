@@ -11,6 +11,7 @@ from .config import (
     DecisionGating,
 )
 from .constants import (
+    PSEUDOGENE_CDS_CONFLICT,
     SOURCE_ROLE_TRUSTED,
 )
 from .evidence import (
@@ -450,7 +451,9 @@ def decision_confidence_tier(
 ) -> str:
     """Assign an interpretable tier without promoting deferred models to the final GFF."""
     if not selected:
-        return "deferred" if metrics.get("reason") == "model_only_deferred" else "rejected"
+        return "deferred" if metrics.get("reason") in {
+            "model_only_deferred", PSEUDOGENE_CDS_CONFLICT,
+        } else "rejected"
 
     rna_complete = metrics.get("rna_support_level") == "complete_splice"
     protein_exact = metrics.get("protein_support_level") == "exact_cds"

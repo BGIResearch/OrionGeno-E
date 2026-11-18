@@ -42,7 +42,6 @@ from .streams.orientation import (
     reverse_single_exon_tlf_lines,
 )
 from .streams.pseudogene import (
-    label_pseudogene_lines,
     pseudogene_candidate_lines,
     single_copy_transcript_id_lines,
 )
@@ -266,8 +265,7 @@ def main(
         write_lines(pseudogene_candidate_lines(input_handle, min_identity=args.min_identity,
             min_query_coverage=args.min_query_coverage), output_handle)
     elif args.command == "label-pseudogenes":
-        write_lines(label_pseudogene_lines(input_handle, read_lines(args.gff), read_lines(args.defects),
-            min_identity=args.min_identity, min_query_coverage=args.min_query_coverage), output_handle)
+        parser.error("label-pseudogenes is retired. Use python -m oriongeno.pseudogene_discovery with pre-label models.")
     elif args.command == "trna-to-gff":
         write_lines(trna_to_gff_lines(input_handle), output_handle)
     elif args.command == "filter-by-contigs":

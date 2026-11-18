@@ -36,6 +36,8 @@ TRANSCRIPT_FEATURES = {
 
 CDS_FEATURE = "CDS"
 
+PSEUDOGENE_CDS_CONFLICT = "pseudogene_final_cds_conflict_review"
+
 
 EXON_FEATURE = "exon"
 

@@ -521,7 +521,6 @@ EVIDENCE_UNUSED_GFF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.u.gff")
 EVIDENCE_STANDARD_KEPT_GFF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.k.std.gff")
 EVIDENCE_LOCUS_TRANSCRIPTS = _work_file(f"{EVIDENCE_GENOME_PREFIX}.locus_transcripts")
 EVIDENCE_LOCUS_GFF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.gff")
-EVIDENCE_PSEUDOGENE_GFF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.pseudo_label.gff")
 EVIDENCE_PSEUDOGENE_CHECK_PROTEINS = _work_file(
     f"{EVIDENCE_GENOME_PREFIX}.pseudogene_check.proteins.fasta"
 )

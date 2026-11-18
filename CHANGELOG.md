@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.7
+
+- Apply one pseudogene admission policy to legacy and newly discovered candidates.
+- Require independent genomic DNA support for a projected disabling event.
+- Protect overlapping coding sequences using local CDS, external CDS and intact
+  protein projections.
+
 ## v1.0.6
 
 - Add optional `evidence_merge.candidate_processing: full` for external predictions

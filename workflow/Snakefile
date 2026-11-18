@@ -340,6 +340,8 @@ EVIDENCE_INPUT_FILES = _configured_input_files(
     EVIDENCE_CONFIG.get("swissprot", ""),
     EVIDENCE_CONFIG.get("mito_contigs", ""),
     EVIDENCE_CONFIG.get("extra_gff", ""),
+    EVIDENCE_CONFIG.get("pseudogene_dna_bam", ""),
+    EVIDENCE_CONFIG.get("pseudogene_coding_gff", ""),
 )
 
 MERGE_TRUSTED_ANNOTATION_SPECS = _annotation_config_specs(

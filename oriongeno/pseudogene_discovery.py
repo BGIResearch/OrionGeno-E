@@ -16,9 +16,11 @@ from pathlib import Path
 
 from .annotation_io import open_annotation_text, parse_attributes
 from .evidence_tools.fasta_io import load_genome
+from .evidence_tools.streams.pseudogene import pseudogene_label_decision
 from .lncrna_candidates import merged_intervals, overlap_bases
 from .protein_genome_audit import CIGAR, parse_paf
 from .pseudogene_config import resolve_pseudogene_config
+from .pseudogene_dna import MIN_FRACTION, MIN_READS, dna_index_path, read_support
 
 BIN = 100000
 RAW_COLUMNS = (
@@ -39,6 +41,7 @@ RAW_COLUMNS = (
     "event_consensus",
     "disabling_events",
     "coding_conflicts",
+    "external_CDS_conflicts",
     "raw_intact_conflicts",
     "raw_projection_records",
     "post_repair_CDS",
@@ -132,6 +135,7 @@ def _metadata(line):
         alignment_id=f"{fields[0]}:{fields[5]}:{start + 1}-{end}:{fields[4]}",
         protein_id=fields[0],
         seqid=fields[5],
+        target_length=int(fields[6]),
         strand=fields[4],
         start=start + 1,
         end=end,
@@ -169,6 +173,9 @@ def read_raw(paths, genome, options, genetic_code=1, excluded_contigs=()):
                     continue
                 if meta["seqid"] in excluded_contigs:
                     counts["excluded_contig"] += 1
+                    continue
+                if len(genome.get(meta["seqid"], "")) != meta["target_length"]:
+                    counts["genome_length_mismatch"] += 1
                     continue
                 if (
                     meta["query_coverage"] < options["alignment_min_query_coverage"]
@@ -322,12 +329,70 @@ def read_models(path):
     return genes, transcripts
 
 
-def nominate(groups, controls, transcripts, options):
+def project_pseudogene_labels(path, *, stale_only=False):
+    """Identify labels written by the classical labeler or an earlier catalog."""
+    legacy, discovered = set(), set()
+    if path:
+        with open_annotation_text(path) as handle:
+            for line in handle:
+                if line.startswith("##FASTA"):
+                    raise ValueError("Embedded FASTA is not supported in the annotation input")
+                if line.startswith("#") or not any(
+                    tag in line for tag in ("processed_pseudogene", "candidate_status=supported_pseudogene")
+                ):
+                    continue
+                fields = line.rstrip().split("\t")
+                if len(fields) != 9:
+                    continue
+                attrs = parse_attributes(fields[8])
+                identifier = attrs.get("ID", "")
+                if attrs.get("candidate_status") == "supported_pseudogene" and (
+                    not stale_only or ("PGRAW_" in identifier and attrs.get("independent_DNA_support") != "confirmed")
+                ):
+                    discovered.add(identifier)
+                if attrs.get("pseudo") == "true" and any(
+                    attrs.get(key) == "processed_pseudogene"
+                    for key in ("gene_biotype", "transcript_biotype", "biotype")
+                ) and (not stale_only or (fields[1] == "Evidence" and "geneID" in attrs)):
+                    legacy.add(identifier)
+    return legacy, discovered
+
+
+def external_cds_models(paths, genome):
+    models = {}
+    for source, path in enumerate(paths, 1):
+        found = False
+        with open_annotation_text(path) as handle:
+            for line in handle:
+                if line.startswith("##FASTA"):
+                    break
+                fields = line.rstrip().split("\t")
+                if line.startswith("#") or len(fields) != 9 or fields[2] != "CDS":
+                    continue
+                seqid, strand = fields[0], fields[6]
+                start, end = int(fields[3]), int(fields[4])
+                if strand not in {"+", "-"} or not 1 <= start <= end <= len(genome.get(seqid, "")):
+                    raise ValueError(f"External CDS does not match the target genome: {path}: {seqid}:{start}-{end}:{strand}")
+                attrs = parse_attributes(fields[8])
+                name = attrs.get("Parent") or attrs.get("transcript_id") or attrs.get("ID") or f"{start}-{end}"
+                identifier = f"external_CDS:{source}:{seqid}:{strand}:{name}"
+                model = models.setdefault(identifier, dict(seqid=seqid, strand=strand, cds=[]))
+                model["cds"].append((start, end))
+                found = True
+        if not found:
+            raise ValueError(f"No CDS features found in coding annotation: {path}")
+    for model in models.values():
+        model["cds"] = merged_intervals(model["cds"])
+    return models
+
+
+def nominate(groups, controls, transcripts, options, external_cds):
     control_bins, cds_bins = defaultdict(set), defaultdict(set)
     for i, control in enumerate(controls):
         for block in range(control["start"] // BIN, control["end"] // BIN + 1):
             control_bins[(control["seqid"], control["strand"], block)].add(i)
-    for tid, model in transcripts.items():
+    coding_models = transcripts | external_cds
+    for tid, model in coding_models.items():
         for a, b in model["cds"]:
             for block in range(a // BIN, b // BIN + 1):
                 cds_bins[(model["seqid"], model["strand"], block)].add(tid)
@@ -348,7 +413,11 @@ def nominate(groups, controls, transcripts, options):
             controls[i]["protein_id"]
             for i in local
             if controls[i]["intact_projection"]
-            and _compatible(anchor, controls[i], options["cluster_overlap"], 1)
+            and (
+                _compatible(anchor, controls[i], options["cluster_overlap"], 1)
+                or any(all(any(a <= pos <= b for a, b in controls[i]["blocks"]) for pos in positions)
+                       for _, positions in events)
+            )
         }
         proteins = {hit["protein_id"] for hit in group}
         denominator = len(proteins | intact)
@@ -358,11 +427,14 @@ def nominate(groups, controls, transcripts, options):
         for a, b in blocks:
             for block in range(a // BIN, b // BIN + 1):
                 for tid in cds_bins.get((anchor["seqid"], anchor["strand"], block), ()):
-                    if overlap_bases(blocks, transcripts[tid]["cds"]):
+                    if overlap_bases(blocks, coding_models[tid]["cds"]):
                         conflicts.add(tid)
+        external_conflicts = conflicts & external_cds.keys()
         reasons = []
-        if conflicts:
+        if conflicts - external_conflicts:
             reasons.append("existing_coding_CDS_overlap")
+        if external_conflicts:
+            reasons.append("external_coding_CDS_overlap")
         if intact:
             reasons.append("competing_intact_raw_projection")
         if best_support < options["minimum_protein_support"]:
@@ -389,12 +461,14 @@ def nominate(groups, controls, transcripts, options):
             event_consensus=consensus,
             disabling_events=json.dumps(
                 [
-                    dict(events[key], supporting_proteins=sorted(event_support[key]))
+                    dict(events[key], supporting_proteins=sorted(event_support[key]),
+                         protein_consensus=len(event_support[key]) / denominator)
                     for key in sorted(events)
                 ],
                 separators=(",", ":"),
             ),
-            coding_conflicts=",".join(sorted(conflicts)),
+            coding_conflicts=",".join(sorted(conflicts - external_conflicts)),
+            external_CDS_conflicts=",".join(sorted(external_conflicts)),
             raw_intact_conflicts=",".join(sorted(intact)),
             raw_projection_records=json.dumps(
                 [
@@ -418,12 +492,10 @@ def nominate(groups, controls, transcripts, options):
                 separators=(",", ":"),
             ),
             post_repair_CDS=json.dumps(
-                {tid: transcripts[tid]["cds"] for tid in sorted(conflicts)}, separators=(",", ":")
+                {tid: coding_models[tid]["cds"] for tid in sorted(conflicts)}, separators=(",", ":")
             ),
-            label_decision="review" if reasons else "supported_pseudogene",
-            label_decision_reason=";".join(reasons)
-            if reasons
-            else "validated_raw_disabling_event_consensus",
+            label_decision="review",
+            label_decision_reason=";".join(reasons),
             raw_candidate_ids=identifier,
         )
         candidates.append(row)
@@ -433,7 +505,38 @@ def nominate(groups, controls, transcripts, options):
     )
 
 
-def merge_catalog(legacy, audit, raw, genes, overlap=0.8, event_overlap=0.5):
+def audit_dna_support(rows, bam, bam_index, genome, options):
+    eligible = []
+    for row in rows:
+        if row["label_decision_reason"]:
+            continue
+        events = json.loads(row["disabling_events"])
+        qualifying = [event for event in events
+                      if len(event["supporting_proteins"]) >= options["minimum_protein_support"]
+                      and event["protein_consensus"] >= options["minimum_consensus"]]
+        eligible.append((row, events, qualifying))
+    support = read_support(bam, bam_index, genome, [
+        (row["seqid"], _event_key(event)[1])
+        for row, _, qualifying in eligible for event in qualifying
+    ]) if bam else {}
+    for row, events, qualifying in eligible:
+        confirmed = False
+        for event in qualifying:
+            matching, total = support.get((row["seqid"], _event_key(event)[1]), (0, 0))
+            if bam:
+                event.update(dna_matching_templates=matching, dna_informative_templates=total)
+            confirmed |= matching >= MIN_READS and matching / total >= MIN_FRACTION
+        row["disabling_events"] = json.dumps(events, separators=(",", ":"))
+        if confirmed:
+            row.update(label_decision="supported_pseudogene",
+                       label_decision_reason="validated_disabling_event_with_independent_DNA_support")
+        else:
+            row["label_decision_reason"] = (
+                "insufficient_independent_DNA_support" if bam else "independent_DNA_evidence_unavailable"
+            )
+
+
+def merge_catalog(legacy, audit, raw, genes, transcripts, overlap=0.8, event_overlap=0.5):
     audit_index = {(r.get("candidate_gene_id"), r.get("candidate_transcript_id")): r for r in audit}
     catalog = []
     for row in legacy:
@@ -446,14 +549,15 @@ def merge_catalog(legacy, audit, raw, genes, overlap=0.8, event_overlap=0.5):
         gene = genes.get(row["candidate_gene_id"])
         if gene:
             merged.update({key: gene[key] for key in ("seqid", "start", "end", "strand")})
-            merged["aligned_blocks"] = json.dumps(gene["exons"], separators=(",", ":"))
+        transcript = transcripts.get(row["candidate_transcript_id"], {})
+        merged["aligned_blocks"] = json.dumps(transcript.get("exons", []), separators=(",", ":"))
         merged["candidate_source"] = "blastp"
-        if not merged.get("label_decision"):
-            from .evidence_tools.streams.pseudogene import pseudogene_label_decision
-
-            merged["label_decision"], merged["label_decision_reason"] = pseudogene_label_decision(
-                merged
-            )
+        decision, reason = pseudogene_label_decision(merged)
+        merged["legacy_audit_decision"] = decision
+        merged["legacy_audit_reason"] = reason
+        if decision == "processed_pseudogene":
+            decision, reason = "review", "awaiting_validated_genomic_disabling_event"
+        merged.update(label_decision=decision, label_decision_reason=reason)
         catalog.append(merged)
     appended = []
     for row in raw:
@@ -476,6 +580,11 @@ def merge_catalog(legacy, audit, raw, genes, overlap=0.8, event_overlap=0.5):
             if fraction >= overlap or (fraction >= event_overlap and shared_event_region):
                 matches.append(candidate)
         if matches:
+            if row["label_decision"] == "supported_pseudogene" and any(
+                match["legacy_audit_decision"] == "retain_coding"
+                or match["legacy_audit_reason"] == "conflicting_coding_support" for match in matches
+            ):
+                row.update(label_decision="review", label_decision_reason="conflicting_legacy_coding_support")
             target = max(
                 matches, key=lambda r: overlap_bases(blocks, _blocks_json(r["aligned_blocks"]))
             )
@@ -487,6 +596,7 @@ def merge_catalog(legacy, audit, raw, genes, overlap=0.8, event_overlap=0.5):
                 ("raw_candidate_ids", row["candidate_gene_id"]),
                 ("parent_protein_ids", row["parent_protein_ids"]),
                 ("coding_conflicts", row["coding_conflicts"]),
+                ("external_CDS_conflicts", row["external_CDS_conflicts"]),
                 ("raw_intact_conflicts", row["raw_intact_conflicts"]),
                 ("raw_label_decision", row["label_decision"]),
             ]:
@@ -511,11 +621,14 @@ def merge_catalog(legacy, audit, raw, genes, overlap=0.8, event_overlap=0.5):
                     )
                 )
             )
-            # An independent raw hit never silently overrides a coding decision.
+            if row["label_decision"] == "supported_pseudogene":
+                target.update({key: row[key] for key in (
+                    "label_decision", "label_decision_reason", "protein_support", "event_consensus",
+                )})
         else:
             catalog.append(row)
-            if row["label_decision"] == "supported_pseudogene":
-                appended.append(row)
+        if row["label_decision"] == "supported_pseudogene":
+            appended.append(row)
     return catalog, appended
 
 
@@ -529,7 +642,7 @@ def candidate_gff(rows, supported_only=False):
             f"candidate_status={row['label_decision']};candidate_source={row['candidate_source']}"
         )
         if supported:
-            extra += ";gene_biotype=pseudogene;pseudo=true"
+            extra += ";gene_biotype=pseudogene;pseudo=true;independent_DNA_support=confirmed"
         # The locus merger rebuilds gene roots; a standalone pseudogene feature
         # would survive as an orphan in addition to that rebuilt locus.
         feature = "gene"
@@ -562,6 +675,8 @@ def run_discovery(
     legacy_candidates=None,
     legacy_audit=None,
     annotation=None,
+    dna_bam=None,
+    coding_paths=(),
     options=None,
     genetic_code=1,
     excluded_contigs=(),
@@ -574,23 +689,44 @@ def run_discovery(
     ]
     prefix = Path(prefix)
     prefix.parent.mkdir(parents=True, exist_ok=True)
-    genes, transcripts = read_models(models)
+    annotation_input = annotation or models
+    bam_index = dna_index_path(dna_bam) if dna_bam else None
+    if dna_bam and (not Path(dna_bam).is_file() or not bam_index.is_file()):
+        raise ValueError(f"Independent genomic DNA requires a BAM and its BAI/CSI index: {dna_bam}")
+    legacy_ids, discovered_ids = project_pseudogene_labels(annotation_input)
+    if models and models != annotation_input and any(project_pseudogene_labels(models)):
+        raise ValueError("Re-evaluating generated pseudogene labels requires pre-label models (--models)")
+    if legacy_ids or discovered_ids:
+        if not models or models == annotation_input:
+            raise ValueError("Re-evaluating generated pseudogene labels requires pre-label models (--models)")
+        annotation_input = models
+    genes, transcripts = read_models(models or annotation_input)
+    if legacy_ids - genes.keys() - transcripts.keys():
+        raise ValueError("Pre-label models are missing IDs from the old pseudogene annotation")
+    coding_transcripts = transcripts
+    if models and annotation_input and annotation_input != models:
+        _, extra_transcripts = read_models(annotation_input)
+        coding_transcripts = transcripts | {"annotation:" + tid: model for tid, model in extra_transcripts.items()}
+    genome = {}
+    if source_paths or dna_bam or coding_paths:
+        with open_annotation_text(genome_path) as handle:
+            genome = load_genome(handle)
     seeds, controls, stats = [], [], {}
     if decoded_alignments is not None:
         seeds, controls, stats = decoded_alignments
     elif source_paths:
-        with open_annotation_text(genome_path) as handle:
-            genome = load_genome(handle)
         seeds, controls, stats = read_raw(
             source_paths, genome, options, genetic_code, excluded_contigs
         )
     groups = cluster_seeds(seeds, options)
-    raw = nominate(groups, controls, transcripts, options)
+    raw = nominate(groups, controls, coding_transcripts, options, external_cds_models(coding_paths, genome))
+    audit_dna_support(raw, dna_bam, bam_index, genome, options)
     catalog, appended = merge_catalog(
         _read_tsv(legacy_candidates),
         _read_tsv(legacy_audit),
         raw,
         genes,
+        transcripts,
         options["cluster_overlap"],
         options["event_cluster_overlap"],
     )
@@ -622,6 +758,9 @@ def run_discovery(
             "genomic_positions",
             "protein_position",
             "supporting_proteins",
+            "protein_consensus",
+            "dna_matching_templates",
+            "dna_informative_templates",
         ],
     )
     with open(str(prefix) + ".models.gff3", "w", encoding="utf-8", newline="") as handle:
@@ -629,8 +768,8 @@ def run_discovery(
         handle.writelines(candidate_gff(raw))
     with open(str(prefix) + ".gff3", "w", encoding="utf-8", newline="") as handle:
         last_line = ""
-        if annotation or models:
-            with open_annotation_text(annotation or models) as source:
+        if annotation_input:
+            with open_annotation_text(annotation_input) as source:
                 for line in source:
                     if line.startswith("##FASTA"):
                         raise ValueError("Embedded FASTA is not supported in the annotation input")
@@ -652,8 +791,12 @@ def run_discovery(
         canonical_candidate_loci=len(catalog),
         selected_candidate_loci=len(selected),
         newly_appended_pseudogene_loci=len(appended),
+        legacy_labeled_feature_ids_rebuilt=len(legacy_ids),
+        prior_discovery_feature_ids_rebuilt=len(discovered_ids),
         existing_coding_features_preserved=True,
-        support_definition="Distinct protein IDs supporting the same genomic event; not independent experiments or orthology.",
+        support_definition="Distinct protein IDs nominate an event. Independent DNA read templates must corroborate its assembly allele.",
+        minimum_dna_matching_templates=MIN_READS,
+        minimum_dna_matching_fraction=MIN_FRACTION,
         sources=[
             dict(path=str(p), sha256=_digest(p))
             for p in [
@@ -664,6 +807,9 @@ def run_discovery(
                 legacy_candidates,
                 legacy_audit,
                 annotation,
+                dna_bam,
+                bam_index,
+                *coding_paths,
             ]
             if p
         ],
@@ -683,6 +829,8 @@ def main(argv=None):
     parser.add_argument("--annotation")
     parser.add_argument("--legacy-candidates")
     parser.add_argument("--legacy-audit")
+    parser.add_argument("--dna-bam", help="Indexed independent genomic DNA BAM mapped to --genome")
+    parser.add_argument("--coding-gff", action="append", default=[], help="Additional CDS protection in target coordinates")
     parser.add_argument("--output-prefix", required=True)
     parser.add_argument("--config-json", default="{}")
     parser.add_argument("--genetic-code", type=int, default=1)
@@ -699,6 +847,8 @@ def main(argv=None):
                 legacy_candidates=args.legacy_candidates,
                 legacy_audit=args.legacy_audit,
                 annotation=args.annotation,
+                dna_bam=args.dna_bam,
+                coding_paths=args.coding_gff,
                 options=json.loads(args.config_json),
                 genetic_code=args.genetic_code,
                 excluded_contigs=args.exclude_contig,

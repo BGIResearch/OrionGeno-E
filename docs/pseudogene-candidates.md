@@ -16,6 +16,8 @@ transcripts are single exon. The default thresholds are strictly greater than
 ```yaml
 external_evidence:
   pseudogene_catalog_prefix: results/evidence/oriongeno_evidence.pseudogene_catalog
+  pseudogene_dna_bam: /path/to/independent_genomic_dna.bam
+  pseudogene_coding_gff: /path/to/trusted_cds.gff3
   pseudogene:
     min_identity: 80.0
     min_query_coverage: 0.8
@@ -82,11 +84,20 @@ reciprocal block overlap, accommodating different parent isoform lengths.
 Substantial overlap without a shared event still uses the stricter 80% rule.
 
 `minimum_protein_support` counts distinct protein IDs supporting the same genomic
-event. These are sequence supports, not independent experiments or inferred
-orthologs. `minimum_consensus` is that event's supporting protein count divided by
-the distinct proteins in the local defective and compatible intact projections.
-Insufficient support, contradictory intact projections and existing same-strand
-CDS overlap produce `review` records. Existing coding transcripts are preserved.
+event. `minimum_consensus` divides that event's supporting protein count by the
+distinct proteins in the local defective and compatible intact projections.
+An intact projection that covers the event can trigger review even when it has
+different alignment boundaries or no corresponding coding annotation.
+
+For admission, the same event must also have at least five distinct DNA read
+templates supporting the assembly allele, with at least 90% agreement among
+informative templates. The reads must span the event and three bases on each side,
+with mapping quality at least 30 and base quality at least 20. A split codon thus
+requires reads that span the intervening genomic sequence. Use a coordinate-sorted
+BAM from independently sequenced genomic DNA mapped to the input assembly, with
+a `.bai` or `.csi` sidecar. This check corroborates the local assembly allele.
+The protein projection supplies its interpretation as a disabling event.
+Absent or insufficient DNA evidence produces `review` records.
 
 ## Search beyond the alignments already emitted
 
@@ -105,15 +116,21 @@ python -m oriongeno.pseudogene_search \
   --secondary-ratio 0.5 --output-ratio 0.5 --max-secondary 100
 
 python -m oriongeno.pseudogene_discovery \
-  --genome genome.fa --models loci.gff --annotation classic_labeled.gff \
+  --genome genome.fa --models loci.gff \
   --raw original_miniprot.raw.gff --search-raw work/pseudogene_search.raw.gff \
   --legacy-candidates classic_candidates.tsv --legacy-audit classic_defects.tsv \
+  --dna-bam independent_dna.bam --coding-gff trusted_cds.gff3 \
   --output-prefix results/pseudogene_catalog
 ```
 
 In the workflow, `raw_enabled` and `search_enabled` select the input branches.
 The standalone discovery command reads the paths supplied by `--raw` and
 `--search-raw` directly; `--config-json` can override its discovery thresholds.
+To re-evaluate a saved OrionGeno pseudogene annotation, pass it with `--annotation`
+and supply the matching pre-label GFF with `--models`. Discovery rebuilds from that
+pre-label GFF, restoring CDS removed by the older labeler. The legacy audit table
+contributes source evidence and its cached decision fields are recomputed.
+Use the catalog GFF as the primary evidence input to the final merge.
 
 ## Products and coding protection
 
@@ -128,18 +145,21 @@ defaults to `results/evidence/oriongeno_evidence.pseudogene_catalog` beneath
   pass the event/consensus/conflict policy. Classical entries remain candidates,
   so this file does not imply that every entry is a confirmed pseudogene.
 - `.raw.tsv`: all raw loci and review decisions.
-- `.events.tsv`: genomic disabling events and sequence supports.
+- `.events.tsv`: genomic disabling events, protein consensus, and DNA template counts.
 - `.models.gff3`: candidate structures and status, including review candidates.
-- `.gff3`: original annotation plus new supported loci. Existing CDS features
-  remain intact. Review candidates are not added as formal pseudogene labels.
+- `.gff3`: pre-label annotation plus supported loci. Existing CDS features remain intact.
 - `.manifest.json`: input fingerprints, thresholds, counts and support definition.
 
 `raw_projection_records` retains the parent coordinates, original genomic blocks,
 alignment ID and disabling events. `post_repair_CDS` records overlapping coding
 models so a shortened or repaired CDS does not erase the original evidence.
+Same-strand overlap with a CDS block triggers review. The workflow also checks
+the `external_evidence.cds` input and any `pseudogene_coding_gff`. Standalone
+discovery accepts repeatable `--coding-gff` inputs in the same assembly coordinates.
+The protection uses their CDS blocks even where the local gene model lacks a CDS.
 Raw loci are labeled as generic pseudogenes when supported: processed versus
 duplicated origin requires additional evidence. A raw hit linked to an existing
-BLASTP candidate does not silently override that candidate's coding decision.
+BLASTP candidate with evidence to retain coding remains in review.
 Supported roots use `gene` with `gene_biotype=pseudogene;pseudo=true` so the
 final locus merge rebuilds each root once and does not retain an orphan copy.
 

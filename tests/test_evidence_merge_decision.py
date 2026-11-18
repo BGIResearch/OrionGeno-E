@@ -18,7 +18,11 @@ from oriongeno.merge import (
 from oriongeno.merge.annotation import read_annotation
 from oriongeno.merge.cli import build_evidence_merge_parser
 from oriongeno.merge.config import MergePolicy
-from oriongeno.merge.constants import SOURCE_ROLE_CANDIDATE, SOURCE_ROLE_TRUSTED
+from oriongeno.merge.constants import (
+    PSEUDOGENE_CDS_CONFLICT,
+    SOURCE_ROLE_CANDIDATE,
+    SOURCE_ROLE_TRUSTED,
+)
 from oriongeno.merge.evidence import build_decision_evidence_index
 from oriongeno.merge.models import (
     AnnotationRecord,
@@ -36,6 +40,50 @@ from oriongeno.merge.request import MergeInputs, MergeOutputs, MergeRequest
 from oriongeno.merge.selection import select_decision_transcripts
 from oriongeno.merge.transcripts import phase_signature_text, transcript_phase_signature
 from oriongeno.merge.writer import write_clustered_annotation_records
+
+
+def test_pseudogene_review_uses_retained_cds_blocks_and_strand(tmp_path):
+    prediction = tmp_path / "prediction.gff"
+    prediction.write_text(
+        "chr1\tO\tmRNA\t10\t90\t.\t+\t.\tID=coding\n"
+        "chr1\tO\tCDS\t10\t30\t.\t+\t0\tParent=coding\n"
+        "chr1\tO\tCDS\t60\t90\t.\t+\t0\tParent=coding\n",
+        encoding="utf-8",
+    )
+    evidence = tmp_path / "evidence.gff"
+    models = ((20, 30, "+", "collision"), (31, 59, "+", "intronic"), (20, 30, "-", "antisense"))
+    evidence.write_text(
+        "".join(
+            f"chr1\tE\tpseudogenic_transcript\t{start}\t{end}\t.\t{strand}\t.\t"
+            f"ID={tid};candidate_status=supported_pseudogene;pseudo=true\n"
+            f"chr1\tE\texon\t{start}\t{end}\t.\t{strand}\t.\tParent={tid}\n"
+            for start, end, strand, tid in models
+        ),
+        encoding="utf-8",
+    )
+    sources = [
+        SourceAnnotation("prediction", "O", "", read_annotation(prediction)),
+        SourceAnnotation("evidence", "E", "", read_annotation(evidence)),
+    ]
+    selection, stats, rows = select_decision_transcripts(
+        sources, evidence=DecisionEvidenceIndex(), policy=MergePolicy(mode="Nonlinear", decision_min_score=0),
+    )
+    assert selection == {"prediction": {"coding"}, "evidence": {"intronic", "antisense"}}
+    assert stats["pseudogene_final_cds_conflicts"] == 1
+    row = next(row for row in rows if row["transcript_id"] == "collision")
+    assert (row["selected"], row["reason"], row["confidence_tier"]) == (
+        "false", PSEUDOGENE_CDS_CONFLICT, "deferred"
+    )
+
+    merged = tmp_path / "merged.gff"
+    output = merge_annotation_files(MergeRequest(
+        MergeInputs(oriongeno_path=prediction, evidence_path=evidence),
+        MergeOutputs(output_path=merged),
+        MergePolicy(mode="Original"),
+    ))
+    assert output["integration"]["pseudogene_final_cds_conflicts"] == 1
+    gff = merged.read_text(encoding="utf-8")
+    assert "collision" not in gff and all(tid in gff for tid in ("coding", "intronic", "antisense"))
 
 
 def _genome_with_internal_stop_and_downstream_orf() -> dict[str, str]:

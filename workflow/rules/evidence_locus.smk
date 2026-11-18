@@ -233,33 +233,6 @@ rule oriongeno_evidence_pseudogene_defects:
         """
 
 
-rule oriongeno_evidence_pseudogenes:
-    input:
-        loci=EVIDENCE_LOCUS_GFF,
-        blastp=EVIDENCE_PSEUDOGENE_BLASTP,
-        defects=f"{EVIDENCE_PSEUDOGENE_CANDIDATES}.defects.tsv",
-        code=os.fspath(REPO_ROOT / "oriongeno/evidence_tools/streams/pseudogene.py"),
-    output:
-        pseudogene_gff=EVIDENCE_PSEUDOGENE_GFF,
-    log:
-        os.path.join(EVIDENCE_LOG_DIR, "12_pseudogenes.log"),
-    params:
-        runner=RUNNER,
-        tmp_gff=f"{EVIDENCE_PSEUDOGENE_GFF}.tmp",
-        min_identity=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_identity", 80.0),
-        min_coverage=globals().get("PSEUDOGENE_OPTIONS", {}).get("min_query_coverage", 0.8),
-    shell:
-        r"""
-        mkdir -p "$(dirname {output.pseudogene_gff:q})" "$(dirname {log:q})"
-        {params.runner:q} -m oriongeno.evidence_tools.cli evidence-inline label-pseudogenes \
-            {input.loci:q} --defects {input.defects:q} \
-            --min-identity {params.min_identity} --min-query-coverage {params.min_coverage} < {input.blastp:q} \
-            > {params.tmp_gff:q} 2> {log:q}
-        mv {params.tmp_gff:q} {output.pseudogene_gff:q}
-        test -s {output.pseudogene_gff:q}
-        """
-
-
 rule oriongeno_evidence_sequence_export:
     input:
         genome=config["genome"],

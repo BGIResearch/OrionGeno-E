@@ -84,11 +84,13 @@ def test_noncoding_sibling_prevents_gene_wide_pseudogene_label():
     assert result[-1] == sibling
 
 
-def test_label_cli_requires_defect_report_before_reading_gff():
+def test_classical_label_cli_cannot_bypass_catalog(capsys):
     from oriongeno.evidence_tools.evidence_inline import main
     with pytest.raises(SystemExit) as error:
-        main(["label-pseudogenes", "missing.gff"], stdin=io.StringIO(), stdout=io.StringIO())
+        main(["label-pseudogenes", "missing.gff", "--defects", "missing.tsv"],
+             stdin=io.StringIO(), stdout=io.StringIO())
     assert error.value.code == 2
+    assert "oriongeno.pseudogene_discovery" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("rows,error", [([], "Missing"), ([audit_row(), audit_row()], "Duplicate")])
@@ -103,7 +105,7 @@ def test_unaudited_blast_cannot_be_used_as_defect_report():
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Snakemake shell requires bash")
-def test_workflow_audits_before_labeling_and_relabels_when_audit_changes(tmp_path):
+def test_workflow_keeps_classical_audit_as_catalog_dependency(tmp_path):
     pytest.importorskip("snakemake")
     genome = tmp_path / "genome.fa"
     genome.write_text(">chr\nATGTAACAATAA\n")
@@ -113,20 +115,25 @@ def test_workflow_audits_before_labeling_and_relabels_when_audit_changes(tmp_pat
     blast.write_text("".join(BLAST))
     raw = tmp_path / "miniprot.gff"
     raw.write_text("")
-    output = tmp_path / "labeled.gff"
+    prefix = tmp_path / "discovery"
+    output = prefix.with_suffix(".gff3")
     candidates = tmp_path / "candidates.tsv"
     text = (ROOT / "workflow/rules/evidence_locus.smk").read_text()
     rules = text.split("rule oriongeno_evidence_pseudogene_candidates:", 1)[1].split("rule oriongeno_evidence_sequence_export:", 1)[0]
     variables = dict(EVIDENCE_LOCUS_GFF=str(loci), EVIDENCE_PSEUDOGENE_BLASTP=str(blast),
-        EVIDENCE_RAW_PROTEIN_ALIGNMENT=str(raw), EVIDENCE_PSEUDOGENE_GFF=str(output),
+        EVIDENCE_RAW_PROTEIN_ALIGNMENT=str(raw),
         EVIDENCE_PSEUDOGENE_CANDIDATES=str(candidates), EVIDENCE_LOG_DIR=str(tmp_path / "logs"),
-        RUNNER=sys.executable)
+        EVIDENCE_INTEGRATED_PSEUDOGENE_GFF=str(output), EVIDENCE_CONFIG={},
+        PSEUDOGENE_OPTIONS={"raw_enabled": False, "search_enabled": False},
+        PSEUDOGENE_CATALOG_PREFIX=str(prefix), EVIDENCE_MINIPROT_MEM_MB=1024,
+        RUN_CDS_EVIDENCE=False, ENV_PREFIX=sys.prefix, RUNNER=sys.executable)
     header = "import os\nfrom pathlib import Path\n" + f"REPO_ROOT=Path({str(ROOT)!r})\nconfig={{'genome': {str(genome)!r}}}\n"
     header += "\n".join(f"{key}={value!r}" for key,value in variables.items())
     header += "\ndef _benchmark_file(name): return str(Path(EVIDENCE_LOG_DIR)/(name+'.benchmark.tsv'))\n"
     header += f"rule all:\n    input: {str(output)!r}\n"
     snakefile = tmp_path / "Snakefile"
-    snakefile.write_text(header + "\nrule oriongeno_evidence_pseudogene_candidates:" + rules)
+    discovery = (ROOT / "workflow/rules/evidence_pseudogene_discovery.smk").read_text()
+    snakefile.write_text(header + "\nrule oriongeno_evidence_pseudogene_candidates:" + rules + "\n" + discovery)
     command = [sys.executable, '-m', 'snakemake', '-s', str(snakefile), '--cores', '1', '--rerun-incomplete']
     env = dict(os.environ, PYTHONPATH=str(ROOT))
     def run():
@@ -134,9 +141,11 @@ def test_workflow_audits_before_labeling_and_relabels_when_audit_changes(tmp_pat
         assert result.returncode == 0, result.stdout + result.stderr
         return result.stdout + result.stderr
     run()
-    assert "pseudo=true" in output.read_text() and "\tCDS\t" not in output.read_text()
+    assert output.read_text() == "".join(GFF)
+    catalog = prefix.with_suffix(".candidates.tsv")
+    assert "awaiting_validated_genomic_disabling_event" in catalog.read_text()
     assert "Nothing to be done" in run()
-    # Change only the audit result: labeling must refresh, upstream BLAST must remain intact.
+    # Change only the audit result and check that the catalog refreshes.
     report = Path(str(candidates) + '.defects.tsv')
     rows = list(csv.DictReader(report.open(), delimiter='\t'))
     rows[0]['coding_retention_status'] = 'retain_coding'
@@ -147,4 +156,5 @@ def test_workflow_audits_before_labeling_and_relabels_when_audit_changes(tmp_pat
     stamp = blast.stat().st_mtime_ns
     run()
     assert output.read_text() == ''.join(GFF)
+    assert "retain_coding" in catalog.read_text()
     assert blast.stat().st_mtime_ns == stamp

@@ -50,6 +50,8 @@ SECTION_PATH_KEYS = {
         "output_transcripts",
         "pseudogene_candidates",
         "pseudogene_catalog_prefix",
+        "pseudogene_dna_bam",
+        "pseudogene_coding_gff",
         "summary",
     ),
     "oriongeno_splice_qc": (

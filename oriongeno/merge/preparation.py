@@ -11,6 +11,7 @@ from ..merge_modes import (
     MERGE_MODE_ORIGINAL,
     normalize_merge_mode,
 )
+from ..pseudogene_discovery import project_pseudogene_labels
 from .annotation import (
     open_text,
     validate_annotation_input_path,
@@ -96,6 +97,11 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     validate_input_file(evidence_path, "external evidence")
     validate_annotation_input_path(oriongeno_path, "OrionGeno annotation")
     validate_annotation_input_path(evidence_path, "External evidence annotation")
+    if any(project_pseudogene_labels(evidence_path, stale_only=True)):
+        raise ValueError(
+            "External evidence contains obsolete OrionGeno pseudogene labels. "
+            "Rebuild it from pre-label models with oriongeno.pseudogene_discovery before merging."
+        )
     feature_inputs = {}
     if mode in LEARNED_MERGE_MODES:
         validate_input_file(request.inputs.merge_model_path, "Learned merge model")

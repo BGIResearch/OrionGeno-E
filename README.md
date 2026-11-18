@@ -1,4 +1,4 @@
-# OrionGeno-E v1.0.6
+# OrionGeno-E v1.0.7
 
 **Eukaryotic genome annotation from DNA sequence, RNA evidence, and homologous proteins.**
 
@@ -11,23 +11,17 @@ processing, and annotation merging.
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
 
-## v1.0.6 changes
+## v1.0.7 changes
 
-- Opt external candidates into coding QC, repair, full features and learned
-  selection with `evidence_merge.candidate_processing: full`.
-- Preserve source identities, isolate transcript IDs and prevent duplicate
-  predictions from independently supporting one another.
-- Include external candidates in project training and updating, with
-  source-specific validation. Default candidate processing remains `rules`.
-
-See [full candidate processing](docs/candidate-processing.md) and the
-[project training guide](docs/project-training.md) for inputs and commands.
+- Apply one pseudogene admission policy to legacy and newly discovered candidates.
+- Require independent genomic DNA support for formal pseudogene labels.
+- Protect coding loci using local and external CDS blocks and intact protein projections.
 
 Configure the input paths in
 [`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).
-The default workflow includes supported protein-coding genes, lncRNAs, and
-pseudogenes in the final merged GFF. See the
-[pseudogene guide](docs/pseudogene-candidates.md) for support checks and output tables.
+The final merged GFF includes supported protein-coding genes and lncRNAs.
+Supply `external_evidence.pseudogene_dna_bam` for formal pseudogene labels.
+See the [pseudogene guide](docs/pseudogene-candidates.md) for the admission rules and outputs.
 
 See the [changelog](CHANGELOG.md) for version history.
 

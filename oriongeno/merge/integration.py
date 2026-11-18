@@ -18,11 +18,13 @@ from .constants import (
     EVIDENCE_SOURCE_LABEL,
     ORIONGENO_ID_PREFIX,
     ORIONGENO_SOURCE_LABEL,
+    PSEUDOGENE_CDS_CONFLICT,
     SOURCE_ROLE_TRUSTED,
 )
 from .evidence import (
     build_decision_evidence_index,
 )
+from .loci import kept_transcript_refs, pseudogene_cds_conflicts
 from .models import (
     SourceAnnotation,
 )
@@ -85,6 +87,15 @@ def integrate_structures(request: MergeRequest, output_handle, summary, coding_q
         ),
     ]
     provenance_rows = original_provenance_rows(sources, replacements)
+    conflict_keys = pseudogene_cds_conflicts(kept_transcript_refs(sources))
+    for row in provenance_rows:
+        if (row["source_key"], row["transcript_id"]) in conflict_keys:
+            row.update(selected="false", reason=PSEUDOGENE_CDS_CONFLICT, confidence_tier="deferred")
+    if conflict_keys:
+        for source in sources:
+            for transcript in source.annotation.transcripts.values():
+                if (source.key, transcript.transcript_id) in conflict_keys:
+                    source.drop_indices.update(transcript.record_indices)
     source_stats, clustering_stats = write_clustered_annotation_records(
         output_handle=output_handle,
         sources=sources,
@@ -94,6 +105,7 @@ def integrate_structures(request: MergeRequest, output_handle, summary, coding_q
         "merge_mode": MERGE_MODE_ORIGINAL,
         **replacement_stats,
         **clustering_stats,
+        "pseudogene_final_cds_conflicts": len(conflict_keys),
     }
     return source_stats, provenance_rows
 

@@ -176,27 +176,26 @@ writing unused fields into its generated configuration.
 
 ## Pseudogene evidence and final labels
 
-Pseudogene labeling waits for the candidate defect audit. Single-exon
-similarity to a multi-exon gene only nominates a candidate: intact CDS retain
-their coding features, ambiguous or conflicting evidence remains for review,
-and CDS removal requires validated internal-stop or protein-genome alignment
-defects. Labels apply to the audited transcript; sibling isoforms are preserved,
-and a gene becomes pseudogenic only when all its transcripts are labeled.
-The audit TSV records `label_decision` and `label_decision_reason`. The standalone
-`evidence-inline label-pseudogenes` helper requires `--defects` for the same policy.
-The audit reads the existing miniprot output and genome; it does not launch a new
-genome alignment. Its runtime is recorded in `12b_pseudogene_defects.benchmark.tsv`.
+The workflow builds the final evidence GFF from pre-label models and preserves
+their CDS. Single-exon similarity to a multi-exon gene and the classical defect
+audit provide candidate-level evidence. The catalog recomputes the classical
+decision and sends any proposed label through the same admission policy as the
+raw and dedicated search branches. The classical audit runtime is recorded in
+`12b_pseudogene_defects.benchmark.tsv`.
 
 The default homology thresholds require identity and query coverage strictly
 greater than 80%. Raw PAF/CIGAR discovery and a dedicated miniprot search
-can nominate genomic loci without a complete coding model. Loci passing the
-event-support, consensus, and coding-conflict checks enter the integrated evidence
-GFF and the final merge automatically. Candidate and review tables retain the
-underlying projections and decisions.
+can nominate genomic loci without a complete coding model. A formal label
+requires protein consensus and independent genomic DNA reads supporting the same
+projected event. A conflicting intact projection or same-strand CDS sends the
+candidate to review. CDS protection includes configured external CDS and can use
+an additional `external_evidence.pseudogene_coding_gff`. Supply independently
+sequenced genomic DNA via `external_evidence.pseudogene_dna_bam`. Candidate and
+review tables retain projections, conflicts, and DNA template counts.
 
 Both discovery branches are enabled by default. Fill the input paths in
-`config/evidence_merge.minimal.yaml` and run the standard command above; supported
-protein-coding genes, lncRNAs, and pseudogenes enter the final merged GFF.
+`config/evidence_merge.minimal.yaml` and run the standard command above.
+With no independent DNA BAM, discovered pseudogenes remain in review.
 Set `excluded_contigs` in the local pseudogene configuration for sequences
 requiring a separate translation policy. See
 [pseudogene configuration](../docs/pseudogene-candidates.md) for thresholds,

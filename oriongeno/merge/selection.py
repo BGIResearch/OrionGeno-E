@@ -7,10 +7,12 @@ from .arbitration import resolve_locus_duplicates
 from .config import (
     MergePolicy,
 )
+from .constants import PSEUDOGENE_CDS_CONFLICT
 from .evidence import (
     source_records_by_signature,
     source_support_by_signature,
 )
+from .loci import pseudogene_cds_conflicts
 from .models import (
     DecisionEvidenceIndex,
     SourceAnnotation,
@@ -58,6 +60,11 @@ def select_decision_transcripts(
             metrics.update(merge_method=policy.mode, learned_eligible=False)
         admit_transcript(ref, metrics, selected, coding, policy, learned=learned)
     arbitration = resolve_locus_duplicates(refs, metrics_by_key, selected)
+    conflicts = pseudogene_cds_conflicts([ref for ref in refs if transcript_ref_key(ref) in selected])
+    selected -= conflicts
+    for key in conflicts:
+        metrics_by_key[key].update(action="drop", reason=PSEUDOGENE_CDS_CONFLICT)
     selected_by_source, rows = finalize_decision_rows(sources, refs, metrics_by_key, selected)
     stats = summarize_selection(refs, selected, rows, coding, arbitration, evidence, policy)
+    stats["pseudogene_final_cds_conflicts"] = len(conflicts)
     return selected_by_source, stats, rows

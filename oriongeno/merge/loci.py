@@ -2,15 +2,61 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left
+from collections import defaultdict
+
+from ..annotation_io import parse_attributes
+from ..lncrna_candidates import merged_intervals
+from .biotypes import explicit_annotation_class
 from .constants import (
     LOCUS_CLUSTER_CDS_TRIM_BP,
+    TRANSCRIPT_FEATURES,
 )
 from .models import (
     ClusterTranscript,
     ParsedAnnotation,
     SourceAnnotation,
     TranscriptBundle,
+    TranscriptRef,
 )
+
+def pseudogene_cds_conflicts(
+    refs: list[ClusterTranscript] | list[TranscriptRef],
+) -> set[tuple[str, str]]:
+    """Find supported pseudogene blocks that intersect selected coding CDS."""
+    candidates = []
+    coding = defaultdict(list)
+    for ref in refs:
+        transcript = ref.transcript
+        if transcript.cds_segments and not explicit_annotation_class(ref):
+            for seqid, strand, start, end in transcript.cds_segments:
+                coding[seqid, strand].append((start, end))
+        elif transcript.exon_segments:
+            records = ref.source.annotation.records
+            for i in transcript.record_indices - ref.source.drop_indices:
+                fields = records[i].fields
+                if fields[2] in TRANSCRIPT_FEATURES and (
+                    parse_attributes(fields[8]).get("candidate_status") == "supported_pseudogene"
+                ):
+                    candidates.append(ref)
+                    break
+
+    if not candidates:
+        return set()
+
+    index = {}
+    for key, blocks in coding.items():
+        starts, ends = zip(*merged_intervals(blocks))
+        index[key] = starts, ends
+    conflicts = set()
+    for ref in candidates:
+        for seqid, strand, start, end in ref.transcript.exon_segments:
+            starts, ends = index.get((seqid, strand), ((), ()))
+            i = bisect_left(ends, start)
+            if i < len(starts) and starts[i] <= end:
+                conflicts.add((ref.source.key, ref.transcript.transcript_id))
+                break
+    return conflicts
 
 
 def transcript_cluster_span(transcript: TranscriptBundle) -> tuple[str, str, int, int] | None:

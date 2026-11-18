@@ -1,5 +1,6 @@
 """Optional candidate-only search and ORF-independent raw discovery."""
 import json
+from oriongeno.pseudogene_dna import dna_index_path
 
 if PSEUDOGENE_OPTIONS["search_enabled"]:
     rule oriongeno_evidence_pseudogene_genome_search:
@@ -37,17 +38,27 @@ if PSEUDOGENE_OPTIONS["search_enabled"]:
             """
 
 
+PSEUDOGENE_DNA_BAM = EVIDENCE_CONFIG.get("pseudogene_dna_bam")
+PSEUDOGENE_CODING_GFFS = list(dict.fromkeys(filter(None, (
+    EVIDENCE_EXTERNAL_CDS_GFF if RUN_CDS_EVIDENCE else None,
+    EVIDENCE_CONFIG.get("pseudogene_coding_gff"),
+))))
+
+
 rule oriongeno_evidence_pseudogene_catalog:
     input:
         genome=config["genome"],
         models=EVIDENCE_LOCUS_GFF,
-        annotation=EVIDENCE_PSEUDOGENE_GFF,
         candidates=EVIDENCE_PSEUDOGENE_CANDIDATES,
         audit=EVIDENCE_PSEUDOGENE_CANDIDATES + ".defects.tsv",
         raw=[EVIDENCE_RAW_PROTEIN_ALIGNMENT] if PSEUDOGENE_OPTIONS["raw_enabled"] else [],
         search=[EVIDENCE_PSEUDOGENE_SEARCH_RAW] if PSEUDOGENE_OPTIONS["search_enabled"] else [],
+        dna=[PSEUDOGENE_DNA_BAM] if PSEUDOGENE_DNA_BAM else [],
+        dna_index=[os.fspath(dna_index_path(PSEUDOGENE_DNA_BAM))] if PSEUDOGENE_DNA_BAM else [],
+        coding=PSEUDOGENE_CODING_GFFS,
         code=[os.fspath(REPO_ROOT / "oriongeno" / name) for name in
-              ("pseudogene_discovery.py", "pseudogene_config.py", "protein_genome_audit.py")],
+              ("pseudogene_discovery.py", "pseudogene_config.py", "pseudogene_dna.py",
+               "protein_genome_audit.py", "evidence_tools/streams/pseudogene.py")],
     output:
         gff=EVIDENCE_INTEGRATED_PSEUDOGENE_GFF,
         catalog=PSEUDOGENE_CATALOG_PREFIX + ".candidates.tsv",
@@ -62,17 +73,21 @@ rule oriongeno_evidence_pseudogene_catalog:
         os.path.join(EVIDENCE_LOG_DIR, "12d_pseudogene_catalog.log"),
     params:
         runner=RUNNER,
+        env_prefix=ENV_PREFIX,
         prefix=PSEUDOGENE_CATALOG_PREFIX,
         options=json.dumps(PSEUDOGENE_OPTIONS),
     shell:
         r"""
         mkdir -p "$(dirname {output.gff:q})" "$(dirname {log:q})"
-        raw_args=()
-        for raw in {input.raw:q}; do raw_args+=(--raw "$raw"); done
-        for raw in {input.search:q}; do raw_args+=(--search-raw "$raw"); done
+        export PATH="{params.env_prefix}/bin:$PATH"
+        evidence_args=()
+        for raw in {input.raw:q}; do evidence_args+=(--raw "$raw"); done
+        for raw in {input.search:q}; do evidence_args+=(--search-raw "$raw"); done
+        for bam in {input.dna:q}; do evidence_args+=(--dna-bam "$bam"); done
+        for gff in {input.coding:q}; do evidence_args+=(--coding-gff "$gff"); done
         {params.runner:q} -m oriongeno.pseudogene_discovery \
-            --genome {input.genome:q} --models {input.models:q} --annotation {input.annotation:q} \
+            --genome {input.genome:q} --models {input.models:q} \
             --legacy-candidates {input.candidates:q} --legacy-audit {input.audit:q} \
             --output-prefix {params.prefix:q} --config-json {params.options:q} \
-            "${{raw_args[@]}}" > {log:q} 2>&1
+            "${{evidence_args[@]}}" > {log:q} 2>&1
         """

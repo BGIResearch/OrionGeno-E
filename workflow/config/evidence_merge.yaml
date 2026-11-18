@@ -145,16 +145,19 @@ external_evidence:
   output_gff: results/evidence/oriongeno_evidence.gff
   output_proteins: results/evidence/oriongeno_evidence.proteins.fasta
   output_transcripts: results/evidence/oriongeno_evidence.transcripts.fasta
-  # BLASTP similarity only nominates candidates. The subsequent defect audit
-  # authorizes transcript-specific pseudogene labels and CDS removal only for
-  # validated disabling defects; intact and unresolved candidates retain CDS.
+  # BLASTP similarity and the classical defect audit nominate review candidates.
   pseudogene_candidates: results/evidence/oriongeno_evidence.pseudogene_candidates.tsv
   # Unified BLAST/raw/search catalog, event audit, models, and source fingerprints.
   pseudogene_catalog_prefix: results/evidence/oriongeno_evidence.pseudogene_catalog
+  # Independently sequenced genomic DNA mapped to genome, with a BAI/CSI sidecar.
+  # With no DNA BAM, projected disabling events remain in review.
+  pseudogene_dna_bam: ""
+  # Additional trusted CDS in target coordinates. The configured cds evidence is also used.
+  pseudogene_coding_gff: ""
   pseudogene:
     min_identity: 80.0
     min_query_coverage: 0.8
-    # Both branches feed supported pseudogene labels into the final merged GFF.
+    # Both branches nominate loci for the shared admission policy.
     raw_enabled: true
     search_enabled: true
     alignment_min_identity: 0.8
