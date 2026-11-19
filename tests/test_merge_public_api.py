@@ -5,7 +5,7 @@ from dataclasses import asdict
 import pytest
 
 from oriongeno.merge import DecisionGating, OrionGenoCodingQc, merge_annotation_files, provenance
-from oriongeno.merge.cli import build_evidence_merge_parser
+from oriongeno.merge.cli import build_evidence_merge_parser, run_evidence_merge
 from oriongeno.merge.config import (
     CODING_QC_DEFAULTS,
     DECISION_OPTION_NAMES,
@@ -132,6 +132,34 @@ def test_public_merge_entrypoint_preserves_evidence_utr_and_cds_coordinates(tmp_
     assert [row[3:5] for row in rows if row[2] == "CDS"] == [["10", "150"]]
     assert output.with_name("merged.gff.provenance.tsv").exists()
     assert output.with_name("merged.gff.run_manifest.json").exists()
+
+
+@pytest.mark.parametrize(("with_genome", "seqid", "end", "error"), [
+    (False, "Chr1", 12, "no shared sequence names"),
+    (True, "Chr1", 12, "absent from the genome FASTA"),
+    (True, "chr1", 13, "Coordinates 1-13 are outside"),
+    (True, "chr2", 12, None),
+])
+def test_original_merge_checks_reference_coordinates(tmp_path, with_genome, seqid, end, error):
+    genome = tmp_path / "assembly.fa"
+    genome.write_text(f">chr1\n{'A' * 12}\n>chr2\n{'A' * 12}\n")
+    prediction = tmp_path / "prediction.gff"
+    prediction.write_text("chr1\tTest\tmRNA\t1\t12\t.\t+\t.\tID=p1\n")
+    evidence = tmp_path / "evidence.gff"
+    evidence.write_text(f"{seqid}\tTest\tmRNA\t1\t{end}\t.\t+\t.\tID=e1\n")
+    output = tmp_path / "merged.gff"
+    args = build_evidence_merge_parser().parse_args([
+        "--oriongeno", str(prediction), "--evidence", str(evidence), "--output", str(output),
+        *(["--genome", str(genome)] if with_genome else []),
+    ])
+    if error:
+        with pytest.raises(ValueError, match=error):
+            run_evidence_merge(args)
+        assert not output.exists()
+    else:
+        run_evidence_merge(args)
+        assert {row.split("\t")[0] for row in output.read_text().splitlines()
+                if not row.startswith("#")} == {"chr1", "chr2"}
 
 
 @pytest.mark.parametrize("component", ["coding.py", "scoring.py", "selection.py", "config.py"])

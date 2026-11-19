@@ -112,6 +112,8 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
         input_entries.append(("splice_qc", "OrionGeno_splice_QC", splice_qc_scores_path))
     if oriongeno_coding_qc.enabled and coding_qc_genome_path:
         input_entries.append(("genome", "coding_QC_genome", coding_qc_genome_path))
+    if request.inputs.reference_genome_path:
+        input_entries.append(("run_context", "genome", request.inputs.reference_genome_path))
     for spec in manifest_inputs:
         input_entries.append(("run_context", spec.label, spec.path))
     for label, path in (

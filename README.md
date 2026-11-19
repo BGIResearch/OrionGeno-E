@@ -11,6 +11,150 @@ processing, and annotation merging.
 `OrionGeno-E` is the complete workflow; `OrionGeno` is the sequence predictor,
 Python package, and command-line tool.
 
+## Quick start
+
+Clone the repository and run the examples from the checkout.
+
+```bash
+git clone https://github.com/BGIResearch/OrionGeno-E.git
+cd OrionGeno-E
+```
+
+Choose the path that matches your inputs.
+
+| Goal | Inputs | Runtime |
+| --- | --- | --- |
+| [Try the bundled example](#1-try-the-cpu-example) | Included Arabidopsis genome, BAM, proteins, and predictions | Linux CPU |
+| [Annotate a new assembly](#2-annotate-a-new-assembly) | Genome FASTA, compatible OrionGeno checkpoint, RNA or EST evidence, and optionally homologous proteins | Linux x86-64 and NVIDIA GPU |
+| [Merge two existing annotations](#3-merge-existing-annotations) | OrionGeno and evidence GFF/GTF for the same assembly | CPU |
+
+### 1. Try the CPU example
+
+```bash
+mamba env create -f examples/bam_protein/environment.yml
+conda activate oriongeno-demo
+python examples/bam_protein/run_demo.py --cores 4
+```
+
+Use `conda env create` if Mamba is unavailable. All inputs are included. The
+example reuses OrionGeno predictions and runs BAM/protein evidence processing
+and Nonlinear merging. The merged GFF is
+`outputs/bam_protein_demo/results/oriongeno_evidence.merged.gff`.
+See the [demo guide](examples/bam_protein/README.md) for the expected outputs and
+the command to reuse predictions with your own BAM and proteins.
+
+### 2. Annotate a new assembly
+
+Prepare a [compatible OrionGeno checkpoint](docs/model-inputs.md) and install the
+[GPU runtime](docs/installation.md). The supplied environment targets Linux
+x86-64, Python 3.10, PyTorch 2.7.0, and CUDA 12.6.
+
+```bash
+mamba env create -f environment.min.yml
+conda activate oriongeno
+python -m pip install --no-cache-dir --no-deps -r requirements.native-cu126.txt
+python -m pip install .
+```
+
+Prepare a whitespace-delimited RNA manifest with one sample per line. For
+example, these lines supply paired reads and a previously aligned RNA BAM.
+
+```text
+/absolute/path/sample1_1.fastq.gz /absolute/path/sample1_2.fastq.gz fastq
+/absolute/path/sample2.bam bam
+```
+
+Copy the [minimal RNA configuration](workflow/config/evidence_merge.minimal.yaml)
+and fill in the paths. Give each assembly its own absolute `base_dir`. For
+assembled transcript or EST input, copy the
+[EST configuration](workflow/config/evidence_merge.est.minimal.yaml), which
+clears the inherited RNA manifest, to the same local filename. With no local
+homolog FASTA or CDS input,
+set `external_evidence.proteins: ""` to use SwissProt. See the
+[input guide](docs/input-formats.md) for the manifest formats and offline inputs.
+
+```bash
+cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.local.yaml
+```
+
+After editing the configuration, inspect the job graph with `-n`. If the
+manifest lists BAMs, run `bam_preflight` without `-n` to check their integrity
+and reference dictionaries before starting annotation. Both BAMs in a
+`bam_mix` entry are checked.
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 -n
+
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
+  --rerun-incomplete --show-failed-logs bam_preflight
+```
+
+After the checks pass, run the whole workflow. Use the same command to resume.
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
+  --rerun-incomplete --show-failed-logs
+```
+
+The final GFF is `results/oriongeno_evidence.merged.gff` under `base_dir`.
+Its `.provenance.tsv` and `.run_manifest.json` record transcript sources and
+input fingerprints. Check `logs/failure_diagnostics.md` and the rule logs after
+a failed job. See the [output reference](docs/outputs.md) for final protein and
+transcript export.
+
+### 3. Merge existing annotations
+
+For two annotations of the same assembly, use the standalone Original merge.
+Include the assembly FASTA when available to verify sequence names and
+coordinates for both annotations.
+
+```bash
+python -m pip install .
+
+python -m oriongeno evidence-merge --mode Original \
+  --oriongeno /absolute/path/oriongeno.gff3 \
+  --evidence /absolute/path/evidence.gff3 \
+  --genome /absolute/path/genome.fna \
+  --output results/merged.gff3
+```
+
+You can omit `--genome` if the FASTA is unavailable and the inputs share
+sequence names. For Snakemake, use the
+[merge-only configuration](workflow/config/evidence_merge.reuse.minimal.yaml).
+The [workflow guide](workflow/README.md#reuse-annotations) also covers reusing
+one branch and running the other.
+
+## Choose a merge mode
+
+| Mode | How it merges | When to use it |
+| --- | --- | --- |
+| **Original** | Applies structural rules, uses evidence UTRs when CDS structures match, and rebuilds gene loci. | Merge existing annotations while preserving their input CDS structures. |
+| **Linear** | Uses logistic regression to select eligible OrionGeno candidates whose CDS structures lack an exact match in the evidence annotation. | Compare a linear selector with Nonlinear under the same evidence and merge rules. |
+| **Nonlinear** | Uses histogram gradient boosting to select candidates from the same eligible set. | Run the standard evidence-aware annotation workflow. |
+
+The full Snakemake workflow defaults to **Nonlinear**. Set `evidence_merge.mode`
+to change it. The standalone `oriongeno evidence-merge` command defaults to
+**Original**. In Snakemake, Linear and Nonlinear automatically use their
+packaged models, enable coding QC, and generate the required feature table and
+manifest from the current inputs. See the [merge guide](docs/evidence-merge-guide.md)
+for candidate eligibility and standalone examples.
+
+## Run individual stages
+
+Predict from sequence:
+
+```bash
+python -m oriongeno multi \
+  --genome genome.fna --checkpoint /absolute/path/oriongeno_checkpoint \
+  --output results/oriongeno.gff3 --devices auto
+```
+
+Use `--help` with a command for its full interface. See the
+[parameter guide](docs/oriongeno-parameter-guide.md) and [workflow guide](workflow/README.md).
+
 ## v1.0.7 changes
 
 - Apply one pseudogene admission policy to legacy and newly discovered candidates.
@@ -88,131 +232,6 @@ and clade-specific checkpoints.
 [View the transcript-level figure as SVG](docs/figures/benchmark-transcript-by-species.svg).
 
 </details>
-
-## Installation
-
-The supplied environment targets Linux x86-64, Python 3.10, PyTorch 2.7.0, and
-CUDA 12.6. Sequence prediction requires a compatible NVIDIA GPU and a separately
-provided checkpoint; sequence prediction weights are not included in the source repository.
-
-```bash
-git clone https://github.com/BGIResearch/OrionGeno-E.git
-cd OrionGeno-E
-mamba env create -f environment.min.yml
-conda activate oriongeno
-python -m pip install --no-cache-dir --no-deps -r requirements.native-cu126.txt
-python -m pip install .
-```
-
-Use `conda env create` if Mamba is unavailable. See the
-[installation guide](docs/installation.md) and [model inputs](docs/model-inputs.md).
-
-## Quick start
-
-Run these commands from the repository root with the environment activated.
-
-### Try the bundled demo first
-
-No data preparation is needed for the [small BAM + protein demo](examples/bam_protein/README.md).
-It includes a 200 kb Arabidopsis genome region, a real RNA-seq BAM, homologous
-proteins, and existing OrionGeno predictions (about 1.6 MB total). It runs the
-evidence workflow and default Nonlinear merge on CPUs, without a checkpoint:
-
-```bash
-python examples/bam_protein/run_demo.py --dry-run
-python examples/bam_protein/run_demo.py --cores 4
-```
-
-The demo guide also provides a lightweight CPU environment, a GPU/checkpoint
-option, and commands for testing your own genome, BAM, and proteins.
-
-### 1. Prepare your inputs
-
-You need a genome FASTA, an OrionGeno checkpoint directory, RNA evidence, and
-preferably proteins from related species. Create a whitespace-delimited RNA
-manifest with one sample per line:
-
-```text
-/absolute/path/sample1_1.fastq.gz /absolute/path/sample1_2.fastq.gz fastq
-/absolute/path/sample2_1.fastq.gz /absolute/path/sample2_2.fastq.gz fastq
-```
-
-Existing short-read alignments can be supplied as `/absolute/path/sample.bam bam`.
-All alignments must use the same assembly and contig names as the genome.
-See [input formats](docs/input-formats.md) for other modes and the input helper.
-
-### 2. Configure the run
-
-```bash
-cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.local.yaml
-```
-
-Edit the local file with your input paths:
-
-```yaml
-base_dir: outputs
-validate_input_files: true
-genome: /absolute/path/genome.fna
-checkpoint: /absolute/path/oriongeno_checkpoint
-external_evidence:
-  rnaseq_list: /absolute/path/rnaseq.list
-  proteins: /absolute/path/related_species_proteins.faa
-```
-
-The workflow inherits omitted settings from the
-[complete configuration](workflow/config/evidence_merge.yaml). Relative paths are
-resolved against `base_dir`; a relative `base_dir` is resolved from your launch
-directory. Species conditioning is optional and disabled by default.
-
-### 3. Validate and run
-
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8 -n
-
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
-```
-
-The final annotation is `outputs/results/oriongeno_evidence.merged.gff` with this
-configuration. See [outputs](docs/outputs.md) for the accompanying files.
-
-## Choose a merge mode
-
-| Mode | Behavior |
-| --- | --- |
-| **Original** | Retains input structures, uses evidence UTRs for matching CDS structures, and rebuilds gene loci. |
-| **Linear** | Selects eligible OrionGeno-only CDS candidates using the packaged Linear merge model. |
-| **Nonlinear** (default) | Selects eligible OrionGeno-only CDS candidates using the packaged Nonlinear merge model. |
-
-The full workflow defaults to **Nonlinear**. Set `evidence_merge.mode` to choose another mode. In the full Snakemake
-workflow, Linear and Nonlinear automatically use their packaged models, enable
-coding QC, and prepare the required features from the RNA/protein evidence.
-No manually prepared feature table or completion manifest is needed.
-Original preserves input CDS structures. Linear and Nonlinear apply additional
-selection and coding QC. Choose the mode that suits your annotation requirements.
-See the [merge guide](docs/evidence-merge-guide.md) for details.
-
-## Run individual stages
-
-Predict from sequence:
-
-```bash
-python -m oriongeno multi \
-  --genome genome.fna --checkpoint /absolute/path/oriongeno_checkpoint \
-  --output results/oriongeno.gff3 --devices auto
-```
-
-Merge existing annotations:
-
-```bash
-python -m oriongeno evidence-merge --mode Original \
-  --oriongeno results/oriongeno.gff3 --evidence results/evidence.gff3 \
-  --output results/merged.gff3
-```
-
-Use `--help` with a command for its full interface. See the
-[parameter guide](docs/oriongeno-parameter-guide.md) and [workflow guide](workflow/README.md).
 
 ## Documentation
 

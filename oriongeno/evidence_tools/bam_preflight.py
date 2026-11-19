@@ -29,9 +29,10 @@ def read_fasta_dictionary(path: str | os.PathLike[str]) -> dict[str, int]:
             if line.startswith(">"):
                 if current_name is not None:
                     sequences[current_name] = current_length
-                current_name = line[1:].split(None, 1)[0]
-                if not current_name:
+                fields = line[1:].split(None, 1)
+                if not fields:
                     raise ValueError(f"Empty FASTA sequence name on line {line_number}: {path}")
+                current_name = fields[0]
                 if current_name in sequences:
                     raise ValueError(f"Duplicate FASTA sequence name {current_name!r}: {path}")
                 current_length = 0

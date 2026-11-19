@@ -23,8 +23,8 @@ need to prepare these intermediate files. A reference annotation is not required
 
 The commands below are for merging existing annotations outside the complete
 workflow. Their explicit intermediate inputs are useful for reuse and custom models.
-The standalone merge CLI keeps Original as its default for two-annotation merging;
-pass `--mode Nonlinear` explicitly when calling it with prepared features.
+The standalone merge CLI defaults to **Original** for two-annotation merging.
+With prepared features, explicitly select `--mode Linear` or `--mode Nonlinear`.
 
 ## Original
 
@@ -42,19 +42,24 @@ python -m oriongeno evidence-merge \
   --mode Original \
   --oriongeno results/oriongeno.gff3 \
   --evidence results/evidence.gff3 \
+  --genome /absolute/path/genome.fna \
   --output results/merged.gff3 \
   --summary results/merged.summary.json
 ```
 
-Both GFF/GFF3 and GTF inputs are accepted. Keep sequence names and coordinates
-consistent between annotations. For GTF-derived records, input attribute syntax
+Both GFF/GFF3 and GTF inputs are accepted. When you supply `--genome`, both
+annotations are checked against its sequence names and coordinate bounds.
+Without it, two nonempty Original inputs must share at least one sequence name.
+For GTF-derived records, input attribute syntax
 can be retained in the output; normalize with a suitable GFF/GTF tool if a
 consumer requires strictly GFF3 attributes on every record.
 
 ## Linear and Nonlinear
 
-Linear and Nonlinear use their corresponding packaged merge assets by default. Install the
-optional dependency in the annotation environment:
+**Linear** uses logistic regression and **Nonlinear** uses histogram gradient
+boosting. Both modes use the same candidate eligibility and structural merge
+rules described below. Each mode uses its corresponding packaged model by
+default. Install the optional dependency in the annotation environment:
 
 ```bash
 python -m pip install '.[merge]'

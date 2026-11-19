@@ -1,0 +1,13 @@
+# Merge existing annotations with Original.
+base_dir: /absolute/path/to/runs/my_assembly_merge
+validate_input_files: true
+enable_oriongeno_prediction: false
+enable_external_evidence_run: false
+oriongeno_gff: /absolute/path/to/oriongeno.gff3
+evidence_gff: /absolute/path/to/evidence.gff3
+# Supply the assembly FASTA when available to validate both GFFs against it.
+genome: ""
+oriongeno_splice_qc:
+  enabled: false
+evidence_merge:
+  mode: Original

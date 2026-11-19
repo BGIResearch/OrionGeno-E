@@ -38,7 +38,8 @@ The tag is the final field. Replace filenames with absolute paths.
 
 Provided BAMs undergo `samtools quickcheck` and genome sequence-dictionary checks
 before sorting and StringTie assembly. Unknown contigs or conflicting lengths
-fail validation. A BAM index is not required. Set
+fail validation. Run the [`bam_preflight` target](../workflow/README.md#configure-and-launch)
+to perform these checks before launching annotation. A BAM index is not required. Set
 `external_evidence.bam_require_complete_dictionary: true` if every genome contig
 must appear in each BAM header.
 

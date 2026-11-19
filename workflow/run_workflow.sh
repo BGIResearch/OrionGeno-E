@@ -88,7 +88,7 @@ needs_required_tools() {
     [[ "$arg" == -* ]] && continue
     saw_target=1
     case "$arg" in
-      workflow_benchmark_summary|workflow_failure_diagnostics|workflow_environment_report)
+      bam_preflight|workflow_benchmark_summary|workflow_failure_diagnostics|workflow_environment_report)
         ;;
       workflow_config_report)
         ;;

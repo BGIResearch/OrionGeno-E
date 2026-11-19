@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import asdict
 
+from ..evidence_tools.bam_preflight import read_fasta_dictionary
 from ..merge_modes import (
     MERGE_MODE_ORIGINAL,
 )
@@ -12,6 +13,7 @@ from .annotation import (
     read_annotation,
     records_to_drop_for_replacements,
     records_to_drop_for_unselected,
+    validate_annotation_reference,
 )
 from .constants import (
     EVIDENCE_ID_PREFIX,
@@ -58,6 +60,20 @@ def integrate_structures(request: MergeRequest, output_handle, summary, coding_q
     )
     oriongeno_annotation = read_annotation(oriongeno_path)
     evidence_annotation = read_annotation(evidence_path)
+    if request.inputs.reference_genome_path:
+        lengths = read_fasta_dictionary(request.inputs.reference_genome_path)
+        validate_annotation_reference(oriongeno_annotation, lengths)
+        validate_annotation_reference(evidence_annotation, lengths)
+    else:
+        predicted_names = {record.fields[0] for record in oriongeno_annotation.records}
+        evidence_names = {record.fields[0] for record in evidence_annotation.records}
+        if predicted_names and evidence_names and predicted_names.isdisjoint(evidence_names):
+            raise ValueError(
+                "The annotations have no shared sequence names "
+                f"(OrionGeno: {min(predicted_names)!r}, evidence: {min(evidence_names)!r}). "
+                "Check the assembly and sequence names. Provide --genome if both "
+                "annotations cover different contigs of the same assembly."
+            )
     replacements, replacement_stats = evidence_utr_replacements(
         oriongeno_annotation,
         evidence_annotation,
@@ -130,6 +146,10 @@ def integrate_learned(request: MergeRequest, output_handle, summary, coding_qc_g
     full = request.policy.candidate_processing == "full"
     sources = load_sources(oriongeno_path, evidence_path, trusted_annotations,
                            candidate_annotations, utr_annotations, full=full)
+    if coding_qc_genome is not None:
+        lengths = {name: len(sequence) for name, sequence in coding_qc_genome.items()}
+        for source in sources:
+            validate_annotation_reference(source.annotation, lengths)
     learned = LearnedSelector(request.inputs, request.policy.mode, sources, full=full)
     if full:
         prediction_paths = [source.annotation.path for source in sources if source.prediction]

@@ -8,13 +8,14 @@
 # Supported protein-coding genes, lncRNAs, and pseudogenes enter the final GFF.
 # Raw pseudogene discovery and its dedicated genome search are enabled by default.
 
-# Relative outputs are placed under <repository>/outputs by default.
-base_dir: outputs
+# Give each assembly an absolute run directory.
+base_dir: /absolute/path/to/runs/my_assembly
 validate_input_files: true
 
-# Replace these four paths, then the configuration is ready to run.
+# Fill in these four input paths.
 genome: /absolute/path/to/genome.fna
 checkpoint: /absolute/path/to/oriongeno_checkpoint
 external_evidence:
   rnaseq_list: /absolute/path/to/oriongeno_evidence_rnaseq.list
   proteins: /absolute/path/to/related_species_proteins.faa
+  # For SwissProt fallback use proteins: "". Set swissprot to use a local copy.

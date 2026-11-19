@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -250,6 +251,54 @@ def invoke_workflow(command, cwd, *, success=True):
     text = result.stdout + result.stderr
     assert (result.returncode == 0) == success, text
     return text
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Workflow shell requires bash")
+@pytest.mark.skipif(shutil.which("samtools") is None, reason="requires samtools")
+def test_bam_preflight_target_checks_all_provided_bams_without_running_annotation(tmp_path):
+    pytest.importorskip("snakemake")
+    demo_inputs = ROOT / "examples/bam_protein/inputs"
+    bam = demo_inputs / "rnaseq.bam"
+    manifest = tmp_path / "rnaseq.list"
+    manifest.write_text(f"{bam} bam\n{bam} bam_isoseq\n{bam} {bam} bam_mix\n")
+    genome = tmp_path / "genome.fna.gz"
+    sequence = (demo_inputs / "genome.fna").read_text()
+    genome.write_bytes(gzip.compress(sequence.replace(">NC_003070.9", ">Chr3").encode()))
+    config_path = tmp_path / "config.json"
+    output = tmp_path / "run"
+    config_path.write_text(json.dumps({
+        "base_dir": str(output),
+        "genome": str(genome),
+        "external_evidence": {"rnaseq_list": str(manifest)},
+    }))
+    command = workflow_command(config_path, "bam_preflight", "--show-failed-logs")
+    message = invoke_workflow(command, tmp_path, success=False)
+    assert "BAM contains references absent from the genome: NC_003070.9" in message
+
+    genome.write_bytes(gzip.compress(sequence.encode()))
+    invoke_workflow(command, tmp_path)
+    reports = sorted((output / "work/evidence").glob("*.preflight.json"))
+    assert [report.name for report in reports] == [
+        "tissue1.provided_primary_bam.preflight.json",
+        "tissue2.provided_primary_bam.preflight.json",
+        "tissue3.provided_long_bam.preflight.json",
+        "tissue3.provided_primary_bam.preflight.json",
+    ]
+    assert all(json.loads(report.read_text())["status"] == "passed" for report in reports)
+    assert not (output / "results").exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Workflow shell requires bash")
+def test_reuse_minimal_config_merges_without_a_genome(tmp_path):
+    pytest.importorskip("snakemake")
+    annotation = ROOT / "examples/bam_protein/inputs/oriongeno.gff3"
+    template = (ROOT / "workflow/config/evidence_merge.reuse.minimal.yaml").read_text()
+    config = tmp_path / "reuse.yaml"
+    config.write_text(template.replace("/absolute/path/to/runs/my_assembly_merge", str(tmp_path))
+                      .replace("/absolute/path/to/oriongeno.gff3", str(annotation))
+                      .replace("/absolute/path/to/evidence.gff3", str(annotation)))
+    invoke_workflow(workflow_command(config), tmp_path)
+    assert (tmp_path / "results/oriongeno_evidence.merged.gff").is_file()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Workflow shell requires bash")

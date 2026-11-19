@@ -20,7 +20,7 @@ cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.lo
 Set the genome, checkpoint, RNA manifest, and protein paths in the local file:
 
 ```yaml
-base_dir: outputs
+base_dir: /absolute/path/to/runs/my_assembly
 validate_input_files: true
 genome: /absolute/path/genome.fna
 checkpoint: /absolute/path/oriongeno_checkpoint
@@ -39,11 +39,26 @@ snakemake -s workflow/Snakefile \
   --configfile workflow/config/evidence_merge.local.yaml --cores 8 -n
 
 snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
+  --rerun-incomplete --show-failed-logs bam_preflight
+
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
+  --rerun-incomplete --show-failed-logs
 ```
 
 The `-n` command constructs the job graph without running annotation tools. Keep
 `validate_input_files: true` to check configured input files early.
+Run the `bam_preflight` target before the full workflow when supplying RNA BAMs.
+It checks the BAM headers and sequence dictionaries against the genome FASTA
+and records reports under `external_evidence.work_dir`. Valid reports are reused
+by the sorting jobs. With a FASTQ- or EST-only configuration, the target has
+no BAM jobs.
+
+For EST or assembled transcripts, use the
+[EST template](config/evidence_merge.est.minimal.yaml). It explicitly clears
+the RNA manifest. Set `external_evidence.proteins: ""` if you have no homolog
+FASTA. Without a local protein or CDS input the workflow uses SwissProt.
 
 Alternatively, the single-node wrapper loads the local override when present:
 
@@ -59,7 +74,14 @@ repository-root invocations.
 
 ## Reuse annotations
 
-Disable each completed branch and supply its existing annotation:
+To merge two existing annotations with Original, copy the
+[merge-only template](config/evidence_merge.reuse.minimal.yaml) and fill in the
+GFF and run-directory paths. Set `genome` to the assembly FASTA when available.
+Without a FASTA, two nonempty annotations need at least one shared sequence name.
+The template clears the inherited genome path and disables splice QC.
+
+To reuse only one branch, start from the [RNA template](config/evidence_merge.minimal.yaml)
+and disable just the completed branch. Use the matching annotation setting below.
 
 ```yaml
 enable_oriongeno_prediction: false
@@ -68,18 +90,9 @@ enable_external_evidence_run: false
 evidence_gff: /absolute/path/evidence.gff3
 ```
 
-For a merge-only run without prepared features, select Original explicitly and
-disable independent splice QC:
-
-```yaml
-evidence_merge:
-  mode: Original
-oriongeno_splice_qc:
-  enabled: false
-```
-
-For learned merges, provide a matching feature table and completion manifest,
-the genome for coding QC, and the same RNA, protein, and splice-support inputs
+For learned merges with the evidence branch disabled, provide a matching feature
+table and completion manifest. Supply the genome and the same RNA, protein,
+and splice-support inputs
 used to prepare the table. If independent splice QC remains enabled without
 evidence generation, supply its required model/training inputs. See the
 [merge guide](../docs/evidence-merge-guide.md).

@@ -135,10 +135,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
                 bam=_transcript_sample_file(0),
                 genome=config["genome"],
             output:
-                report=os.path.join(
-                    EVIDENCE_WORK_DIR,
-                    "{sample}.provided_primary_bam.preflight.json",
-                ),
+                report=EVIDENCE_PRIMARY_BAM_PREFLIGHT,
             wildcard_constraints:
                 sample=_wildcard_choices(EVIDENCE_PROVIDED_PRIMARY_BAM_SAMPLE_IDS),
             log:
@@ -166,10 +163,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
         rule oriongeno_evidence_rnaseq_provided_primary_bam_sort:
             input:
                 bam=_transcript_sample_file(0),
-                preflight=os.path.join(
-                    EVIDENCE_WORK_DIR,
-                    "{sample}.provided_primary_bam.preflight.json",
-                ),
+                preflight=EVIDENCE_PRIMARY_BAM_PREFLIGHT,
             output:
                 sorted_bam=os.path.join(EVIDENCE_WORK_DIR, "{sample}.bam.sorted.bam"),
             wildcard_constraints:

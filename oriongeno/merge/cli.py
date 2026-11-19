@@ -143,9 +143,14 @@ def build_evidence_merge_parser(prog: str = "main.py evidence-merge") -> argpars
         ),
     )
     parser.add_argument(
+        "--genome",
+        default="",
+        help="Optional assembly FASTA for Original annotation coordinate checks.",
+    )
+    parser.add_argument(
         "--coding-qc-genome",
         default="",
-        help="Genome FASTA used to validate prediction CDS sequence integrity.",
+        help="Genome FASTA used to validate annotation coordinates and prediction CDS integrity in Linear/Nonlinear.",
     )
     add_policy_arguments(parser)
     parser.add_argument("--merge-model", default="", help="Fitted model.pkl for Linear or Nonlinear.")
@@ -201,6 +206,7 @@ def run_evidence_merge(args: argparse.Namespace) -> dict[str, object]:
                 merge_model_path=args.merge_model or None,
                 merge_features_path=args.merge_features or None,
                 merge_features_manifest_path=args.merge_features_manifest or None,
+                reference_genome_path=args.genome or None,
             ),
             MergeOutputs(
                 output_path=args.output,

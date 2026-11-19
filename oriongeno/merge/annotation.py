@@ -224,6 +224,23 @@ def read_annotation(path: str | os.PathLike[str]) -> ParsedAnnotation:
     return parsed
 
 
+def validate_annotation_reference(annotation: ParsedAnnotation, lengths: dict[str, int]) -> None:
+    """Require annotation records to use the reference assembly coordinates."""
+    for record in annotation.records:
+        seqid, _, start, end = _record_span(record.fields)
+        if seqid not in lengths:
+            raise ValueError(
+                f"{annotation.path}:{record.line_number}: "
+                f"Sequence {seqid!r} is absent from the genome FASTA."
+            )
+        if not 1 <= start <= end <= lengths[seqid]:
+            raise ValueError(
+                f"{annotation.path}:{record.line_number}: "
+                f"Coordinates {start}-{end} are outside {seqid!r} "
+                f"(length {lengths[seqid]}) or reversed."
+            )
+
+
 def records_to_drop_for_replacements(
     annotation: ParsedAnnotation,
     replacements: dict[str, str],

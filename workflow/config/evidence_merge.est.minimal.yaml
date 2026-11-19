@@ -1,0 +1,11 @@
+# Full annotation using ESTs or assembled transcript sequences.
+base_dir: /absolute/path/to/runs/my_assembly
+validate_input_files: true
+genome: /absolute/path/to/genome.fna
+checkpoint: /absolute/path/to/oriongeno_checkpoint
+external_evidence:
+  rnaseq_list: ""
+  est: /absolute/path/to/transcripts.fasta
+  proteins: ""
+  # Set proteins to a homolog FASTA or swissprot to a local SwissProt FASTA.
+  # With both empty, the workflow downloads SwissProt.

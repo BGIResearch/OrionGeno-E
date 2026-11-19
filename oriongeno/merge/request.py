@@ -29,6 +29,7 @@ class MergeInputs:
     merge_model_path: AnnotationPath | None = None
     merge_features_path: AnnotationPath | None = None
     merge_features_manifest_path: AnnotationPath | None = None
+    reference_genome_path: AnnotationPath | None = None
 
 
 @dataclass(frozen=True)

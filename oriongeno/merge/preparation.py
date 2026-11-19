@@ -38,6 +38,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     splice_qc_scores_path = request.inputs.splice_qc_scores_path
     manifest_inputs = request.inputs.manifest_inputs
     coding_qc_genome_path = request.inputs.coding_qc_genome_path
+    reference_genome_path = request.inputs.reference_genome_path
     output_path = request.outputs.output_path
     decision_summary_path = request.outputs.decision_summary_path
     provenance_tsv_path = request.outputs.provenance_tsv_path
@@ -120,13 +121,17 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
             coding_qc_genome = load_genome(genome_handle)
         if not coding_qc_genome:
             raise ValueError("Coding-QC genome contains no FASTA records.")
+    if reference_genome_path:
+        if mode != MERGE_MODE_ORIGINAL:
+            raise ValueError("--genome is for Original. Use --coding-qc-genome for Linear or Nonlinear.")
+        validate_input_file(reference_genome_path, "Genome FASTA")
     validate_gff_path(output_path, "Merged output")
 
     output_path = os.fspath(output_path)
     provenance_tsv_path = os.fspath(provenance_tsv_path or f"{output_path}.provenance.tsv")
     run_manifest_path = os.fspath(run_manifest_path or f"{output_path}.run_manifest.json")
     input_paths = [
-        oriongeno_path, evidence_path, coding_qc_genome_path, splice_qc_scores_path,
+        oriongeno_path, evidence_path, reference_genome_path, coding_qc_genome_path, splice_qc_scores_path,
         *learned_inputs, *feature_inputs,
         feature_manifest_path(request.inputs) if mode in LEARNED_MERGE_MODES else None,
         *(spec.path for spec in [*trusted_annotations, *candidate_annotations, *utr_annotations,
@@ -166,6 +171,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
             splice_qc_scores_path=splice_qc_scores_path,
             manifest_inputs=manifest_inputs,
             coding_qc_genome_path=coding_qc_genome_path,
+            reference_genome_path=reference_genome_path,
             merge_model_path=request.inputs.merge_model_path,
             merge_features_path=request.inputs.merge_features_path,
             merge_features_manifest_path=(

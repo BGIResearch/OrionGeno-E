@@ -1,8 +1,7 @@
 # Output reference
 
-Paths below use the default filenames and are relative to `base_dir`. With the
-quick-start setting `base_dir: outputs`, the final annotation is
-`outputs/results/oriongeno_evidence.merged.gff`.
+Paths below use the default filenames and are relative to the `base_dir` you
+set in the run configuration.
 
 ## Annotation and sequence files
 
@@ -38,10 +37,11 @@ The evidence FASTA files represent the evidence branch, not the final merged
 annotation. To extract final transcripts and proteins with gffread:
 
 ```bash
-gffread outputs/results/oriongeno_evidence.merged.gff \
+run_dir=/absolute/path/to/runs/my_assembly
+gffread "$run_dir/results/oriongeno_evidence.merged.gff" \
   -g /absolute/path/genome.fna \
-  -w outputs/results/merged.transcripts.fasta \
-  -y outputs/results/merged.proteins.fasta
+  -w "$run_dir/results/merged.transcripts.fasta" \
+  -y "$run_dir/results/merged.proteins.fasta"
 ```
 
 ## Merge sidecars
