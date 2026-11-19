@@ -99,12 +99,16 @@ def parse_paf(line, genome, genetic_code=1):
     return hit
 
 
-def load_alignments(path, genome, genetic_code=1):
+def load_alignments(path, genome, genetic_code=1, *, codes=None, excluded_contigs=()):
+    codes = codes or {}
     hits = []
     with open_annotation_text(path) as handle:
         for line in handle:
             if line.startswith("##PAF") or (not line.startswith("#") and len(line.rstrip().split("\t")) >= 12):
-                hits.append(parse_paf(line, genome, genetic_code))
+                fields = line.removeprefix("##PAF").lstrip("\t ").split("\t", 6)
+                seqid = fields[5] if len(fields) > 5 else ""
+                if seqid not in excluded_contigs:
+                    hits.append(parse_paf(line, genome, codes.get(seqid, genetic_code)))
     by_protein = defaultdict(list)
     for hit in hits:
         by_protein[hit["protein_id"]].append(hit)

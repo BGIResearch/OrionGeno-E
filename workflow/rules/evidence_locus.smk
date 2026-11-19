@@ -211,8 +211,10 @@ rule oriongeno_evidence_pseudogene_defects:
         genome=config["genome"],
         candidates=EVIDENCE_PSEUDOGENE_CANDIDATES,
         protein_alignments=EVIDENCE_RAW_PROTEIN_ALIGNMENT,
+        mito=[EVIDENCE_CONFIG["mito_contigs"]] if EVIDENCE_CONFIG.get("mito_contigs") else [],
         code=[os.fspath(REPO_ROOT / "oriongeno" / name) for name in
-              ("pseudogene_evidence.py", "protein_genome_audit.py", "evidence_tools/streams/pseudogene.py")],
+              ("pseudogene_evidence.py", "protein_genome_audit.py", "pseudogene_config.py",
+               "evidence_tools/streams/pseudogene.py", "fasta_io.py")],
     output:
         report=f"{EVIDENCE_PSEUDOGENE_CANDIDATES}.defects.tsv",
         alignments=f"{EVIDENCE_PSEUDOGENE_CANDIDATES}.defects.tsv.alignments.tsv",
@@ -223,13 +225,17 @@ rule oriongeno_evidence_pseudogene_defects:
         _benchmark_file("12b_pseudogene_defects"),
     params:
         runner=RUNNER,
+        options=lambda wildcards: json.dumps(PSEUDOGENE_OPTIONS),
     shell:
         r"""
         mkdir -p "$(dirname {output.report:q})" "$(dirname {log:q})"
+        mito_args=()
+        for list in {input.mito:q}; do mito_args+=(--mito-contigs "$list"); done
         {params.runner:q} -m oriongeno.pseudogene_evidence \
             --gff {input.loci:q} --genome {input.genome:q} \
             --candidates {input.candidates:q} --output {output.report:q} \
-            --protein-alignments {input.protein_alignments:q} > {log:q} 2>&1
+            --protein-alignments {input.protein_alignments:q} --config-json {params.options:q} \
+            "${{mito_args[@]}}" > {log:q} 2>&1
         """
 
 

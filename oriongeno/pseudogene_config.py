@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import math
+import re
 from collections.abc import Mapping
+
+from .annotation_io import open_annotation_text
+from .fasta_io import iter_fasta_entries
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,7 @@ class PseudogeneOptions:
     search_max_secondary: int = 100
     search_max_intron: int = 300000
     excluded_contigs: tuple[str, ...] = ()
+    genetic_codes: dict[str, int] = field(default_factory=dict)
 
 
 def resolve_pseudogene_config(value=None):
@@ -42,6 +47,14 @@ def resolve_pseudogene_config(value=None):
         not isinstance(name, str) or not name.strip() for name in result["excluded_contigs"]
     ):
         raise ValueError("pseudogene.excluded_contigs must be a list of nonempty sequence IDs")
+    codes = result["genetic_codes"]
+    if not isinstance(codes, Mapping) or any(
+        not isinstance(name, str) or not name.strip() for name in codes
+    ):
+        raise ValueError("pseudogene.genetic_codes must map sequence IDs to NCBI translation tables")
+    for code in codes.values():
+        validate_genetic_code(code)
+    result["genetic_codes"] = dict(codes)
     for key in ("raw_enabled", "search_enabled"):
         if not isinstance(result[key], bool):
             raise ValueError(f"pseudogene.{key} must be true or false")
@@ -74,3 +87,40 @@ def resolve_pseudogene_config(value=None):
         ):
             raise ValueError(f"pseudogene.{key} must be finite and in (0, {maximum}]")
     return result
+
+
+def validate_genetic_code(code):
+    from Bio.Data import CodonTable
+
+    if type(code) is not int or code not in CodonTable.unambiguous_dna_by_id:
+        raise ValueError(f"Unknown NCBI translation table: {code!r}")
+
+
+def load_pseudogene_genome(path, codes, genetic_code, excluded_contigs, mito_contigs=None):
+    """Load FASTA and exclude identified mitochondria unless explicitly configured."""
+    if genetic_code is not None:
+        validate_genetic_code(genetic_code)
+    mitochondria = set()
+    if mito_contigs:
+        with open_annotation_text(mito_contigs) as handle:
+            mitochondria.update(name for line in handle if (name := line.strip()) and not name.startswith("#"))
+    genome = {}
+    with open_annotation_text(path) as handle:
+        for entry in iter_fasta_entries(handle):
+            seqid = entry.identifier
+            if not seqid:
+                continue
+            if seqid in genome:
+                raise ValueError(f"Duplicate FASTA sequence name: {seqid}")
+            genome[seqid] = entry.sequence
+            if seqid.lower() in {"chrm", "chrmt", "mt", "mitochondrion", "mitochondria", "nc_012920.1"} or re.search(
+                r"\bmitochondri(?:on|al)\b", entry.description, re.IGNORECASE
+            ):
+                mitochondria.add(seqid)
+    unknown = codes.keys() - genome.keys()
+    if unknown:
+        raise ValueError("pseudogene.genetic_codes contains unknown sequence IDs: " + ", ".join(sorted(unknown)))
+    excluded = set(excluded_contigs)
+    if genetic_code is None:
+        excluded.update((mitochondria & genome.keys()) - codes.keys())
+    return genome, sorted(excluded)

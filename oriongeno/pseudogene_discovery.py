@@ -15,12 +15,11 @@ import json
 from pathlib import Path
 
 from .annotation_io import open_annotation_text, parse_attributes
-from .evidence_tools.fasta_io import load_genome
 from .evidence_tools.streams.pseudogene import pseudogene_label_decision
 from .lncrna_candidates import merged_intervals, overlap_bases
 from .protein_genome_audit import CIGAR, parse_paf
-from .pseudogene_config import resolve_pseudogene_config
-from .pseudogene_dna import MIN_FRACTION, MIN_READS, dna_index_path, read_support
+from .pseudogene_config import load_pseudogene_genome, resolve_pseudogene_config
+from .pseudogene_dna import MIN_FRACTION, MIN_READS, dna_index_path, read_support, validate_dna_bam
 
 BIN = 100000
 RAW_COLUMNS = (
@@ -156,6 +155,7 @@ def _metadata(line):
 def read_raw(paths, genome, options, genetic_code=1, excluded_contigs=()):
     """Stream once; decode genomic sequence only for qualifying defective hits."""
     seeds, controls, counts = [], [], Counter()
+    genetic_codes = options.get("genetic_codes", {})
     seen = set()
     for item in paths:
         path, source = item if isinstance(item, tuple) else (item, "raw")
@@ -198,11 +198,12 @@ def read_raw(paths, genome, options, genetic_code=1, excluded_contigs=()):
                     continue
                 seen.add(signature)
                 meta["source"] = source
-                if not meta["possible_defect"]:
+                code = genetic_codes.get(meta["seqid"], genetic_code)
+                if not meta["possible_defect"] and code == 1:
                     controls.append(meta)
                     continue
                 try:
-                    hit = parse_paf(line, genome, genetic_code)
+                    hit = parse_paf(line, genome, code)
                 except (ValueError, IndexError):
                     counts["invalid_sequence_projection"] += 1
                     continue
@@ -277,7 +278,8 @@ def cluster_seeds(seeds, options):
         if compatible:
             # Exactly one group: a new alignment cannot bridge existing loci.
             selected = max(
-                compatible, key=lambda i: overlap_bases(groups[i][0]["blocks"], seed["blocks"])
+                compatible,
+                key=lambda i: (overlap_bases(groups[i][0]["blocks"], seed["blocks"]), -i),
             )
             groups[selected].append(seed)
         else:
@@ -505,7 +507,7 @@ def nominate(groups, controls, transcripts, options, external_cds):
     )
 
 
-def audit_dna_support(rows, bam, bam_index, genome, options):
+def audit_dna_support(rows, bam, bam_index, genome, options, bam_contigs):
     eligible = []
     for row in rows:
         if row["label_decision_reason"]:
@@ -517,23 +519,28 @@ def audit_dna_support(rows, bam, bam_index, genome, options):
         eligible.append((row, events, qualifying))
     support = read_support(bam, bam_index, genome, [
         (row["seqid"], _event_key(event)[1])
-        for row, _, qualifying in eligible for event in qualifying
+        for row, _, qualifying in eligible if row["seqid"] in bam_contigs for event in qualifying
     ]) if bam else {}
     for row, events, qualifying in eligible:
-        confirmed = False
+        confirmed = informative = False
         for event in qualifying:
             matching, total = support.get((row["seqid"], _event_key(event)[1]), (0, 0))
             if bam:
                 event.update(dna_matching_templates=matching, dna_informative_templates=total)
+            informative |= total > 0
             confirmed |= matching >= MIN_READS and matching / total >= MIN_FRACTION
         row["disabling_events"] = json.dumps(events, separators=(",", ":"))
         if confirmed:
             row.update(label_decision="supported_pseudogene",
                        label_decision_reason="validated_disabling_event_with_independent_DNA_support")
+        elif not bam:
+            row["label_decision_reason"] = "independent_DNA_evidence_unavailable"
+        elif row["seqid"] not in bam_contigs:
+            row["label_decision_reason"] = "independent_DNA_contig_missing"
+        elif not informative:
+            row["label_decision_reason"] = "no_informative_independent_DNA_templates"
         else:
-            row["label_decision_reason"] = (
-                "insufficient_independent_DNA_support" if bam else "independent_DNA_evidence_unavailable"
-            )
+            row["label_decision_reason"] = "insufficient_independent_DNA_support"
 
 
 def merge_catalog(legacy, audit, raw, genes, transcripts, overlap=0.8, event_overlap=0.5):
@@ -678,8 +685,9 @@ def run_discovery(
     dna_bam=None,
     coding_paths=(),
     options=None,
-    genetic_code=1,
+    genetic_code=None,
     excluded_contigs=(),
+    mito_contigs=None,
     decoded_alignments=None,
 ):
     options = resolve_pseudogene_config(options)
@@ -691,8 +699,15 @@ def run_discovery(
     prefix.parent.mkdir(parents=True, exist_ok=True)
     annotation_input = annotation or models
     bam_index = dna_index_path(dna_bam) if dna_bam else None
-    if dna_bam and (not Path(dna_bam).is_file() or not bam_index.is_file()):
-        raise ValueError(f"Independent genomic DNA requires a BAM and its BAI/CSI index: {dna_bam}")
+    genome = {}
+    bam_contigs, bam_validation = set(), None
+    if (source_paths or dna_bam or coding_paths or mito_contigs
+            or genetic_code is not None or options["genetic_codes"] or decoded_alignments is not None):
+        genome, excluded_contigs = load_pseudogene_genome(
+            genome_path, options["genetic_codes"], genetic_code, excluded_contigs, mito_contigs
+        )
+    if dna_bam:
+        bam_contigs, bam_validation = validate_dna_bam(dna_bam, bam_index, genome)
     legacy_ids, discovered_ids = project_pseudogene_labels(annotation_input)
     if models and models != annotation_input and any(project_pseudogene_labels(models)):
         raise ValueError("Re-evaluating generated pseudogene labels requires pre-label models (--models)")
@@ -707,20 +722,19 @@ def run_discovery(
     if models and annotation_input and annotation_input != models:
         _, extra_transcripts = read_models(annotation_input)
         coding_transcripts = transcripts | {"annotation:" + tid: model for tid, model in extra_transcripts.items()}
-    genome = {}
-    if source_paths or dna_bam or coding_paths:
-        with open_annotation_text(genome_path) as handle:
-            genome = load_genome(handle)
     seeds, controls, stats = [], [], {}
     if decoded_alignments is not None:
-        seeds, controls, stats = decoded_alignments
+        cached_seeds, cached_controls, stats = decoded_alignments
+        excluded = set(excluded_contigs)
+        seeds = [hit for hit in cached_seeds if hit["seqid"] not in excluded]
+        controls = [hit for hit in cached_controls if hit["seqid"] not in excluded]
     elif source_paths:
         seeds, controls, stats = read_raw(
-            source_paths, genome, options, genetic_code, excluded_contigs
+            source_paths, genome, options, genetic_code or 1, excluded_contigs
         )
     groups = cluster_seeds(seeds, options)
     raw = nominate(groups, controls, coding_transcripts, options, external_cds_models(coding_paths, genome))
-    audit_dna_support(raw, dna_bam, bam_index, genome, options)
+    audit_dna_support(raw, dna_bam, bam_index, genome, options, bam_contigs)
     catalog, appended = merge_catalog(
         _read_tsv(legacy_candidates),
         _read_tsv(legacy_audit),
@@ -781,9 +795,14 @@ def run_discovery(
             handle.write("\n")
         handle.writelines(candidate_gff(appended, supported_only=True))
     summary = dict(
-        reference_annotation_used=False,
+        reference_annotation_used=bool(coding_paths),
+        reference_pseudogene_labels_used=False,
+        external_cds_protection_used=bool(coding_paths),
+        external_cds_protection_sources=[str(path) for path in coding_paths],
+        dna_bam_validation=bam_validation,
         options=options,
-        genetic_code=genetic_code,
+        genetic_code=genetic_code or 1,
+        genetic_codes=options["genetic_codes"],
         excluded_contigs=list(excluded_contigs),
         input_alignment_statistics=stats,
         raw_candidate_loci=len(raw),
@@ -810,6 +829,7 @@ def run_discovery(
                 dna_bam,
                 bam_index,
                 *coding_paths,
+                mito_contigs,
             ]
             if p
         ],
@@ -833,7 +853,8 @@ def main(argv=None):
     parser.add_argument("--coding-gff", action="append", default=[], help="Additional CDS protection in target coordinates")
     parser.add_argument("--output-prefix", required=True)
     parser.add_argument("--config-json", default="{}")
-    parser.add_argument("--genetic-code", type=int, default=1)
+    parser.add_argument("--genetic-code", type=int, help="Explicit fallback NCBI translation table")
+    parser.add_argument("--mito-contigs", help="Mitochondrial sequence IDs, one per line")
     parser.add_argument("--exclude-contig", action="append", default=[])
     args = parser.parse_args(argv)
     print(
@@ -852,6 +873,7 @@ def main(argv=None):
                 options=json.loads(args.config_json),
                 genetic_code=args.genetic_code,
                 excluded_contigs=args.exclude_contig,
+                mito_contigs=args.mito_contigs,
             ),
             indent=2,
         )

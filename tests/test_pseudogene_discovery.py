@@ -1,12 +1,17 @@
 from contextlib import contextmanager
 import csv
+import hashlib
 import json
+import shutil
+import subprocess
 from types import SimpleNamespace
 
 import pytest
 
 from oriongeno.merge import MergeInputs, MergeOutputs, MergePolicy, MergeRequest, merge_annotation_files
-from oriongeno.pseudogene_discovery import run_discovery
+from oriongeno.pseudogene_dna import validate_dna_bam
+from oriongeno.pseudogene_config import resolve_pseudogene_config
+from oriongeno.pseudogene_discovery import cluster_seeds, run_discovery
 
 
 def test_cached_legacy_label_is_rechecked_and_cds_restored(tmp_path):
@@ -54,6 +59,8 @@ def _first_row(path):
     ("no_bam", "review", "independent_DNA_evidence_unavailable"),
     ("confirmed", "supported_pseudogene", "validated_disabling_event_with_independent_DNA_support"),
     ("contradictory_reads", "review", "insufficient_independent_DNA_support"),
+    ("no_templates", "review", "no_informative_independent_DNA_templates"),
+    ("missing_contig", "review", "independent_DNA_contig_missing"),
     ("external_cds", "review", "external_coding_CDS_overlap"),
     ("intact_projection", "review", "competing_intact_raw_projection"),
 ])
@@ -82,6 +89,8 @@ def test_genomic_event_admission(tmp_path, monkeypatch, scenario, decision, reas
         reads = [f"template{i}\t0\tchr\t31\t60\t30M\t*\t0\t0\t{bases}\t{'I' * 30}\n"
                  for i in range(5)]
         reads.append(reads[0])
+        if scenario in {"no_templates", "missing_contig"}:
+            reads = []
         if scenario == "contradictory_reads":
             insertion = bases[:11] + "C" + bases[11:]
             reads.append(f"alt\t0\tchr\t31\t60\t11M1I19M\t*\t0\t0\t{insertion}\t{'I' * 31}\n")
@@ -91,6 +100,9 @@ def test_genomic_event_admission(tmp_path, monkeypatch, scenario, decision, reas
             assert command[-2:] == [str(bam), str(bam) + ".csi"]
             yield SimpleNamespace(stdout=["@SQ\tSN:chr\tLN:160\n", *reads], returncode=0)
 
+        bam_contigs = {"other"} if scenario == "missing_contig" else {"chr"}
+        monkeypatch.setattr("oriongeno.pseudogene_discovery.validate_dna_bam",
+                            lambda *_: (bam_contigs, {"sort_order": "coordinate"}))
         monkeypatch.setattr("oriongeno.pseudogene_dna.subprocess.Popen", samtools)
     prefix = tmp_path / "discovery"
     run_discovery(genome_path=genome, raw_paths=[raw], models=None, prefix=prefix,
@@ -101,6 +113,12 @@ def test_genomic_event_admission(tmp_path, monkeypatch, scenario, decision, reas
     assert ("pseudogenic_transcript" in prefix.with_suffix(".gff3").read_text()) == (
         decision == "supported_pseudogene"
     )
+    manifest = json.loads(prefix.with_suffix(".manifest.json").read_text())
+    assert manifest["reference_annotation_used"] == bool(coding_paths)
+    assert manifest["reference_pseudogene_labels_used"] is False
+    assert manifest["external_cds_protection_used"] == bool(coding_paths)
+    assert manifest["external_cds_protection_sources"] == [str(path) for path in coding_paths]
+    assert (manifest["dna_bam_validation"] is None) == (bam is None)
     if scenario in {"confirmed", "contradictory_reads"}:
         event, = json.loads(row["disabling_events"])
         assert event["dna_matching_templates"] == 5
@@ -116,3 +134,97 @@ def test_genomic_event_admission(tmp_path, monkeypatch, scenario, decision, reas
             MergeOutputs(output_path=merged), MergePolicy(mode="Original"),
         ))
         assert "pseudogenic_transcript" in merged.read_text()
+
+
+@pytest.mark.skipif(shutil.which("samtools") is None, reason="requires samtools")
+def test_dna_bam_preflight(tmp_path):
+    genome = {"chr": "acgt" * 40, "other": "A" * 20}
+    md5 = hashlib.md5(genome["chr"].upper().encode()).hexdigest()
+    sam, bam, index = [tmp_path / name for name in ("reads.sam", "reads.bam", "custom.bai")]
+
+    def write_bam(*, name="chr", length=160, digest=md5, sort_order="coordinate", program=""):
+        sam.write_text(f"@HD\tVN:1.6\tSO:{sort_order}\n@SQ\tSN:{name}\tLN:{length}\tM5:{digest}\n"
+                       "@SQ\tSN:extra\tLN:50\n" + program)
+        subprocess.run(["samtools", "view", "-b", "-o", bam, sam], check=True)
+        subprocess.run(["samtools", "index", "-o", index, bam], check=True)
+
+    write_bam()
+    assert validate_dna_bam(bam, index, genome) == ({"chr"}, {
+        "sort_order": "coordinate",
+        "matched_reference_count": 1,
+        "md5_verified_reference_count": 1,
+        "bam_only_reference_count": 1,
+        "fasta_only_reference_count": 1,
+    })
+    index.write_text("not an index")
+    with pytest.raises(ValueError, match="DNA BAM validation failed"):
+        validate_dna_bam(bam, index, genome)
+    with pytest.raises(ValueError, match="BAI/CSI"):
+        validate_dna_bam(bam, tmp_path / "missing.bai", genome)
+    for args, reason in [
+        ({"name": "wrong"}, "share no reference sequence"),
+        ({"length": 159}, "contig length"),
+        ({"digest": "0" * 32}, "contig MD5"),
+        ({"sort_order": "unsorted"}, "coordinate-sorted"),
+        ({"program": "@PG\tID:hisat2\tPN:hisat2\n"}, "RNA alignment"),
+        ({"program": "@PG\tID:minimap2\tPN:minimap2\tCL:minimap2 -ax splice:hq genome reads\n"}, "RNA alignment"),
+    ]:
+        write_bam(**args)
+        with pytest.raises(ValueError, match=reason):
+            run_discovery(genome_path=_write_fasta(tmp_path, genome), raw_paths=[], models=None,
+                          prefix=tmp_path / "preflight", dna_bam=_with_standard_index(bam, index))
+
+
+def _write_fasta(tmp_path, genome):
+    fasta = tmp_path / "target.fa"
+    fasta.write_text("".join(f">{name}\n{seq}\n" for name, seq in genome.items()))
+    return fasta
+
+
+def _with_standard_index(bam, index):
+    shutil.copyfile(index, str(bam) + ".bai")
+    return bam
+
+
+def test_mitochondrial_code_is_contig_specific(tmp_path):
+    genome = _write_fasta(tmp_path, {"chr": "AAATGAAAA", "chrM": "AAATGAAAA",
+                                    "custom": "AAAAGAAAA", "org assembly mitochondrial DNA": "AAATGAAAA"})
+    raw = tmp_path / "protein.paf"
+    raw.write_text("".join(
+        f"p\t3\t0\t3\t+\t{seqid}\t9\t0\t9\t3\t3\t60\t"
+        f"cg:Z:3M\tAS:i:3\tst:i:{stop}\n"
+        for seqid, stop in (("chr", 1), ("chrM", 1), ("custom", 0), ("org", 1))
+    ))
+    mito = tmp_path / "mito.txt"
+    mito.write_text("custom\n")
+    prefix = tmp_path / "discovery"
+    args = dict(genome_path=genome, raw_paths=[raw], models=None, prefix=prefix, mito_contigs=mito)
+    summary = run_discovery(**args, options={"minimum_aligned_aa": 1})
+    assert summary["excluded_contigs"] == ["chrM", "custom", "org"]
+    assert _first_row(prefix.with_suffix(".raw.tsv"))["seqid"] == "chr"
+    summary = run_discovery(**args, options={"minimum_aligned_aa": 1, "genetic_codes": {"chrM": 2, "custom": 2}})
+    assert summary["excluded_contigs"] == ["org"]
+    assert summary["genetic_codes"] == {"chrM": 2, "custom": 2}
+    with prefix.with_suffix(".raw.tsv").open() as handle:
+        rows = {row["seqid"]: row for row in csv.DictReader(handle, delimiter="\t")}
+    assert rows.keys() == {"chr", "custom"}
+    event, = json.loads(rows["custom"]["disabling_events"])
+    assert event["kind"] == "in_frame_stop"
+    assert event["genomic_positions"] == [4, 5, 6]
+
+
+
+def test_equal_overlap_prefers_the_earlier_representative_across_contig_exclusions():
+    options = resolve_pseudogene_config({"cluster_overlap": 0.65})
+
+    def hit(name, seqid, score, start, end):
+        return {"alignment_id": name, "protein_id": name, "seqid": seqid, "strand": "+",
+                "alignment_score": score, "start": start, "end": end, "blocks": [(start, end)]}
+
+    first = hit("first", "nuclear", 100, 100, 199)
+    second = hit("second", "nuclear", 90, 140, 239)
+    tied = hit("tied", "nuclear", 80, 110, 229)
+    unrelated = [hit(f"mt{i}", "chrM", 110 - i, i * 100 + 1, i * 100 + 40) for i in range(7)]
+    for other_contigs in ([], unrelated):
+        groups = cluster_seeds([first, second, tied, *other_contigs], options)
+        assert [group for group in groups if group[0]["seqid"] == "nuclear"] == [[first, tied], [second]]

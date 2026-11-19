@@ -16,11 +16,23 @@ Python package, and command-line tool.
 - Apply one pseudogene admission policy to legacy and newly discovered candidates.
 - Require independent genomic DNA support for formal pseudogene labels.
 - Protect coding loci using local and external CDS blocks and intact protein projections.
+- Validate independent genomic DNA BAMs against the assembly, including sort
+  order and index usability.
+- Use per-contig translation tables for pseudogene detection and resolve tied
+  protein projections consistently.
+- Record external CDS protection and BAM validation in the pseudogene catalog
+  manifest and link it from the final merge manifest.
 
 Configure the input paths in
 [`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).
 The final merged GFF includes supported protein-coding genes and lncRNAs.
-Supply `external_evidence.pseudogene_dna_bam` for formal pseudogene labels.
+For formal pseudogene labels, set `external_evidence.pseudogene_dna_bam` to a
+coordinate-sorted BAM of independently sequenced genomic DNA aligned to the
+input assembly. Provide a `.bai` or `.csi` index. Set
+`external_evidence.pseudogene.genetic_codes` to assign translation tables by
+contig ID, for example `{chrM: 2}` for a vertebrate mitochondrial contig named
+`chrM`. Detected mitochondrial contigs require an explicit table to enter
+pseudogene discovery.
 See the [pseudogene guide](docs/pseudogene-candidates.md) for the admission rules and outputs.
 
 See the [changelog](CHANGELOG.md) for version history.

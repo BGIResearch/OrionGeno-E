@@ -2,10 +2,14 @@
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
+import gzip
+import hashlib
 from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
+
+from .evidence_tools.bam_preflight import parse_sam_header
 
 
 MIN_READS = 5
@@ -37,6 +41,64 @@ def dna_index_path(bam):
     return next((path for path in candidates if path.is_file()), preferred)
 
 
+def validate_dna_bam(bam, index, genome):
+    """Check a coordinate-sorted genomic BAM and its explicitly selected index."""
+    bam, index = Path(bam).resolve(), Path(index).resolve()
+    for path in (bam, index):
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ValueError(f"Independent genomic DNA requires a BAM and its BAI/CSI index: {path}")
+
+    def samtools(*args):
+        result = subprocess.run(["samtools", *map(str, args)], capture_output=True, text=True)
+        if result.returncode:
+            raise ValueError(f"DNA BAM validation failed for {bam}: {result.stderr.strip()}")
+        return result.stdout
+
+    samtools("quickcheck", "-v", bam)
+    try:
+        with gzip.open(bam, "rb") as handle:
+            is_bam = handle.read(4) == b"BAM\x01"
+    except (OSError, EOFError):
+        is_bam = False
+    if not is_bam:
+        raise ValueError(f"Independent genomic DNA input must be BAM format: {bam}")
+    header = samtools("view", "-H", bam).splitlines()
+    sizes, sort_order = parse_sam_header(header)
+    if sort_order != "coordinate":
+        raise ValueError(f"DNA BAM must be coordinate-sorted: {bam}")
+    shared = sorted(sizes.keys() & genome.keys())
+    if not shared:
+        raise ValueError(f"DNA BAM and target FASTA share no reference sequence names: {bam}")
+    for seqid in shared:
+        if sizes[seqid] != len(genome[seqid]):
+            raise ValueError(f"DNA BAM and reference FASTA disagree on contig length: {seqid}")
+    checked_md5 = 0
+    for line in header:
+        tags = dict(field.split(":", 1) for field in line.split("\t")[1:] if ":" in field)
+        if line.startswith("@PG\t"):
+            programs = {Path(tags.get(key, "")).name.lower().split(".", 1)[0] for key in ("ID", "PN")}
+            splice_preset = re.search(r"(?:^|\s)-[a-z]*x\s*splice(?:[^\s]*)?(?:\s|$)", tags.get("CL", ""))
+            if programs & {"hisat", "hisat2", "star", "tophat", "tophat2", "gmap"} or (
+                "minimap2" in programs and splice_preset
+            ):
+                raise ValueError(f"DNA BAM header indicates an RNA alignment: {bam}")
+        elif line.startswith("@SQ\t"):
+            seqid = tags["SN"]
+            if "M5" in tags and seqid in genome:
+                actual = hashlib.md5(genome[seqid].upper().encode("ascii")).hexdigest()
+                if tags["M5"].lower() != actual:
+                    raise ValueError(f"DNA BAM and reference FASTA disagree on contig MD5: {seqid}")
+                checked_md5 += 1
+    samtools("view", "-c", "-M", "-X", bam, index, f"{shared[0]}:1-1")
+    return set(shared), {
+        "sort_order": sort_order,
+        "matched_reference_count": len(shared),
+        "md5_verified_reference_count": checked_md5,
+        "bam_only_reference_count": len(sizes) - len(shared),
+        "fasta_only_reference_count": len(genome) - len(shared),
+    }
+
+
 def read_support(bam, index, genome, events):
     """Count distinct read templates supporting or contradicting each assembly allele."""
     windows = defaultdict(list)
@@ -54,7 +116,6 @@ def read_support(bam, index, genome, events):
         rows.sort()
         starts[seqid] = [row[0] for row in rows]
     calls = defaultdict(dict)
-    contig_lengths = {}
     with TemporaryDirectory() as temp:
         bed = Path(temp) / "events.bed"
         with bed.open("w", encoding="utf-8") as handle:
@@ -66,9 +127,6 @@ def read_support(bam, index, genome, events):
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, encoding="utf-8") as process:
             try:
                 for line in process.stdout:
-                    if line.startswith("@SQ\t"):
-                        fields = dict(item.split(":", 1) for item in line.strip().split("\t")[1:])
-                        contig_lengths[fields["SN"]] = int(fields["LN"])
                     if line.startswith("@"):
                         continue
                     name, _, seqid, pos, mapq, cigar, _, _, _, seq, quality, *_ = line.rstrip().split("\t")
@@ -100,9 +158,6 @@ def read_support(bam, index, genome, events):
                 raise
         if process.returncode:
             raise subprocess.CalledProcessError(process.returncode, command)
-    for seqid in windows.keys() & contig_lengths.keys():
-        if contig_lengths[seqid] != len(genome[seqid]):
-            raise ValueError(f"DNA BAM and reference FASTA disagree on contig length: {seqid}")
     support = {}
     for event, templates in calls.items():
         matching = sum(templates.values())

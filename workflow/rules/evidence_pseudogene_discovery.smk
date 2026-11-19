@@ -56,9 +56,11 @@ rule oriongeno_evidence_pseudogene_catalog:
         dna=[PSEUDOGENE_DNA_BAM] if PSEUDOGENE_DNA_BAM else [],
         dna_index=[os.fspath(dna_index_path(PSEUDOGENE_DNA_BAM))] if PSEUDOGENE_DNA_BAM else [],
         coding=PSEUDOGENE_CODING_GFFS,
+        mito=[EVIDENCE_CONFIG["mito_contigs"]] if EVIDENCE_CONFIG.get("mito_contigs") else [],
         code=[os.fspath(REPO_ROOT / "oriongeno" / name) for name in
               ("pseudogene_discovery.py", "pseudogene_config.py", "pseudogene_dna.py",
-               "protein_genome_audit.py", "evidence_tools/streams/pseudogene.py")],
+               "protein_genome_audit.py", "evidence_tools/streams/pseudogene.py",
+               "evidence_tools/bam_preflight.py", "fasta_io.py")],
     output:
         gff=EVIDENCE_INTEGRATED_PSEUDOGENE_GFF,
         catalog=PSEUDOGENE_CATALOG_PREFIX + ".candidates.tsv",
@@ -85,6 +87,7 @@ rule oriongeno_evidence_pseudogene_catalog:
         for raw in {input.search:q}; do evidence_args+=(--search-raw "$raw"); done
         for bam in {input.dna:q}; do evidence_args+=(--dna-bam "$bam"); done
         for gff in {input.coding:q}; do evidence_args+=(--coding-gff "$gff"); done
+        for list in {input.mito:q}; do evidence_args+=(--mito-contigs "$list"); done
         {params.runner:q} -m oriongeno.pseudogene_discovery \
             --genome {input.genome:q} --models {input.models:q} \
             --legacy-candidates {input.candidates:q} --legacy-audit {input.audit:q} \

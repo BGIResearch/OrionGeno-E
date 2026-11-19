@@ -657,6 +657,7 @@ rule merge_oriongeno_evidence:
         extra=MERGE_EXTRA_INPUT_FILES,
         decision=MERGE_DECISION_INPUT_FILES,
         config_report=WORKFLOW_REPORT,
+        pseudogene_manifest=[PSEUDOGENE_CATALOG_PREFIX + ".manifest.json"] if RUN_EVIDENCE else [],
         genome=MERGE_MANIFEST_GENOME if MERGE_MANIFEST_GENOME else [],
     output:
         merged=MERGED_OUTPUT,
@@ -674,6 +675,9 @@ rule merge_oriongeno_evidence:
         candidate_min_support_sources=MERGE_CANDIDATE_MIN_SUPPORT_SOURCES,
         extra_args=MERGE_EXTRA_ARGS,
         genome_manifest_arg=MERGE_MANIFEST_GENOME_ARG,
+        pseudogene_manifest_arg=lambda wildcards, input: _optional_cli(
+            "--manifest-input", f"pseudogene_catalog={input.pseudogene_manifest[0]}" if input.pseudogene_manifest else ""
+        ),
     shell:
         r"""
         mkdir -p "$(dirname {output.merged})" "$(dirname {output.summary})" "$(dirname {output.provenance})" "$(dirname {output.manifest})" "$(dirname {log})"
@@ -686,7 +690,7 @@ rule merge_oriongeno_evidence:
             --provenance-tsv {output.provenance:q} \
             --run-manifest {output.manifest:q} \
             --manifest-input resolved_config={input.config_report:q} \
-            {params.genome_manifest_arg} \
+            {params.genome_manifest_arg} {params.pseudogene_manifest_arg} \
             --candidate-min-support-sources {params.candidate_min_support_sources} \
             {params.extra_args} \
             > {log:q} 2>&1

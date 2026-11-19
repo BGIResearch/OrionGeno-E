@@ -35,6 +35,7 @@ external_evidence:
     search_output_ratio: 0.5
     search_max_secondary: 100
     search_max_intron: 300000
+    genetic_codes: {}  # example: {chrM: 2} for vertebrate mitochondrial DNA
     excluded_contigs: []
 ```
 
@@ -57,9 +58,13 @@ snakemake -s workflow/Snakefile \
 
 The local configuration supplies the genome, RNA/protein inputs, prediction or
 checkpoint, and output directory as described in the [workflow guide](../workflow/README.md).
-Set `excluded_contigs` there for sequences requiring a separate translation
-policy. Discovery uses translation table 1 by default; the standalone command
-accepts `--genetic-code` for a separately configured run.
+Discovery and the legacy CDS audit use NCBI translation table 1 for ordinary
+contigs. They skip mitochondrial contigs detected from FASTA IDs and
+descriptions or listed in `external_evidence.mito_contigs` (one ID per line)
+unless assigned a table in `external_evidence.pseudogene.genetic_codes`.
+An entry in `excluded_contigs` always takes precedence. The standalone commands
+accept `--genetic-code` as an explicit fallback table for the run. A per-contig
+setting overrides it.
 
 ## Discover candidates independently of complete ORFs
 
@@ -95,9 +100,15 @@ informative templates. The reads must span the event and three bases on each sid
 with mapping quality at least 30 and base quality at least 20. A split codon thus
 requires reads that span the intervening genomic sequence. Use a coordinate-sorted
 BAM from independently sequenced genomic DNA mapped to the input assembly, with
-a `.bai` or `.csi` sidecar. This check corroborates the local assembly allele.
-The protein projection supplies its interpretation as a disabling event.
-Absent or insufficient DNA evidence produces `review` records.
+a `.bai` or `.csi` sidecar. The workflow rejects reuse of a configured RNA BAM,
+and the BAM preflight rejects recognized RNA aligners and checks that the
+index can be queried. BAM and FASTA must share reference IDs, with equal lengths
+and matching sequence MD5s wherever the BAM header provides them. Use the original
+sequencing provenance to establish DNA origin.
+The DNA reads corroborate the local assembly allele and the protein projections
+support its interpretation as a disabling event. Review rows distinguish a BAM
+that was not supplied, a missing contig, zero informative templates and
+insufficient support among informative templates.
 
 ## Search beyond the alignments already emitted
 
@@ -148,7 +159,10 @@ defaults to `results/evidence/oriongeno_evidence.pseudogene_catalog` beneath
 - `.events.tsv`: genomic disabling events, protein consensus, and DNA template counts.
 - `.models.gff3`: candidate structures and status, including review candidates.
 - `.gff3`: pre-label annotation plus supported loci. Existing CDS features remain intact.
-- `.manifest.json`: input fingerprints, thresholds, counts and support definition.
+- `.manifest.json`: input fingerprints, thresholds, counts, BAM validation,
+  translation tables and external CDS protection sources. The manifest records
+  whether reference pseudogene labels were used separately from CDS protection.
+  The workflow links the catalog manifest in the final merge run manifest.
 
 `raw_projection_records` retains the parent coordinates, original genomic blocks,
 alignment ID and disabling events. `post_repair_CDS` records overlapping coding

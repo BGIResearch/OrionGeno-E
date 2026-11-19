@@ -6,6 +6,14 @@
 - Require independent genomic DNA support for a projected disabling event.
 - Protect overlapping coding sequences using local CDS, external CDS and intact
   protein projections.
+- Validate DNA BAM format, sort order, index and assembly reference dictionary.
+  Reject configured RNA BAMs and distinguish missing coverage from insufficient support.
+- Apply contig-specific translation tables, skip detected mitochondrial contigs
+  without an assigned table, and keep tied protein projections independent of
+  other contigs.
+- Record BAM validation and external CDS protection in the pseudogene catalog
+  manifest and link it from the final merge run manifest.
+- Correct the README repository URL and clone directory.
 
 ## v1.0.6
 

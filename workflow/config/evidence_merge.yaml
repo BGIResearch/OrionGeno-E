@@ -172,7 +172,9 @@ external_evidence:
     search_output_ratio: 0.5
     search_max_secondary: 100
     search_max_intron: 300000
-    # Exclude organelles until a matching translation table is explicitly used.
+    # Identified mitochondrial contigs are excluded unless assigned an NCBI translation table.
+    # Example for vertebrate mitochondrial DNA: {chrM: 2}
+    genetic_codes: {}
     excluded_contigs: []
   summary: results/evidence/oriongeno_evidence.summary.json
 

@@ -239,6 +239,20 @@ EVIDENCE_TRANSCRIPT_INPUT_FILES = _configured_input_files(
 )
 EVIDENCE_TRANSCRIPT_MANIFEST_DATA = _load_transcript_manifest_data()
 EVIDENCE_TRANSCRIPT_SAMPLES = EVIDENCE_TRANSCRIPT_MANIFEST_DATA.get("samples", [])
+if dna_bam := EVIDENCE_CONFIG.get("pseudogene_dna_bam"):
+    # Compare against both supplied RNA BAMs and BAM paths produced by this workflow.
+    dna_path = Path(dna_bam)
+    for sample in EVIDENCE_TRANSCRIPT_SAMPLES:
+        rna_bams = [*sample["files"]] if sample["tag"] in {"bam", "bam_mix", "bam_isoseq"} else []
+        rna_bams.extend(
+            _work_file(sample["expected"][key]) for key in ("short_bam", "long_bam", "raw_bam", "raw_long_bam")
+            if sample["expected"].get(key)
+        )
+        for rna_bam in map(Path, rna_bams):
+            if dna_path.resolve() == rna_bam.resolve() or (
+                dna_path.is_file() and rna_bam.is_file() and dna_path.samefile(rna_bam)
+            ):
+                raise ValueError(f"pseudogene_dna_bam points to an RNA evidence BAM: {rna_bam}")
 EVIDENCE_TRANSCRIPT_SAMPLE_BY_ID = {
     sample["sample_id"]: sample for sample in EVIDENCE_TRANSCRIPT_SAMPLES
 }
