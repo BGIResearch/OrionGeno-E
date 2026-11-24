@@ -17,7 +17,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
         threads:
             EVIDENCE_SHORT_ALIGN_RULE_THREADS,
         resources:
-            mem_mb=EVIDENCE_SHORT_ALIGN_RULE_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_SHORT_ALIGN_RULE_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             env_prefix=ENV_PREFIX,
             index_prefix=EVIDENCE_HISAT2_INDEX_PREFIX,
@@ -82,7 +82,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
             threads:
                 EVIDENCE_SHORT_ALIGN_RULE_THREADS,
             resources:
-                mem_mb=EVIDENCE_SHORT_ALIGN_RULE_MEM_MB,
+                mem_mb=memory_request(EVIDENCE_SHORT_ALIGN_RULE_MEM_MB, workflow.global_resources.get("mem_mb")),
             params:
                 env_prefix=ENV_PREFIX,
                 index_prefix=EVIDENCE_HISAT2_INDEX_PREFIX,
@@ -175,7 +175,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
             threads:
                 EVIDENCE_SAMTOOLS_SORT_THREADS,
             resources:
-                mem_mb=EVIDENCE_SAMTOOLS_SORT_MEM_MB,
+                mem_mb=memory_request(EVIDENCE_SAMTOOLS_SORT_MEM_MB, workflow.global_resources.get("mem_mb")),
             params:
                 env_prefix=ENV_PREFIX,
                 samtools_sort_threads=_sort_extra_threads,

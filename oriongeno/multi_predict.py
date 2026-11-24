@@ -302,6 +302,8 @@ def build_multi_parser(prog="main.py multi"):
         ),
     )
     parser.add_argument("--species-name", default=env_str("ORIONGENO_SPECIES_NAME", ""))
-    parser.add_argument("--work-dir", default="")
-    parser.add_argument("--keep-work-dir", action="store_true")
+    parser.add_argument("--work-dir", default="",
+                        help="Dedicated resumable window cache; automatic for multi-GPU runs.")
+    parser.add_argument("--keep-work-dir", action="store_true",
+                        help="Retain decoded windows and worker logs after success.")
     return parser

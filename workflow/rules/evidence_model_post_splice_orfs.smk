@@ -332,7 +332,7 @@ if RUN_DIRECT_FIXED_ALIGNMENT:
         threads:
             EVIDENCE_DIAMOND_THREADS,
         resources:
-            mem_mb=EVIDENCE_DIAMOND_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_DIAMOND_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             env_prefix=ENV_PREFIX,
             diamond_threads=_scaled_tool_threads(EVIDENCE_DIAMOND_THREADS),

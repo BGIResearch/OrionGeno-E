@@ -52,7 +52,10 @@ class GenomeSequences:
         for name, seqrec in self.genome.items():
             if len(seqrec.seq) < self.min_seq_len:
                 continue
-            self.sequences.append(str(seqrec.seq) if not self.upper_only else str(seqrec.seq).upper())
+            sequence = getattr(seqrec, "_sequence", None)
+            if sequence is None:
+                sequence = str(seqrec.seq)
+            self.sequences.append(sequence if not self.upper_only else sequence.upper())
             self.sequence_names.append(name)
 
     def read_fasta(self):
@@ -93,6 +96,10 @@ class GenomeSequences:
 
         for s in seq:
             sequence = self.sequences[self.sequence_names.index(s)]
+            from ..indexed_fasta import FastaSequence
+            if isinstance(sequence, FastaSequence):
+                self.one_hot_encoded[s] = sequence
+                continue
             if self.upper_only:
                 table = np.zeros((256, 5), dtype=np.uint8)
             else:
@@ -113,7 +120,7 @@ class GenomeSequences:
                 table[ord('C'), :] = [0, 1, 0, 0, 0]
                 table[ord('G'), :] = [0, 0, 1, 0, 0]
                 table[ord('T'), :] = [0, 0, 0, 1, 0]
-            # A byte lookup table is faster than per-character loops.
+            # Map ASCII bases through a byte lookup table.
             int_seq = np.frombuffer(sequence.encode("ascii"), dtype=np.uint8)
             self.one_hot_encoded[s] = table[int_seq]
 
@@ -172,6 +179,26 @@ class GenomeSequences:
         if not sequence_names:
             sequence_names = self.sequence_names
         sequences_i = [self.one_hot_encoded[i] for i in sequence_names]
+
+        from ..indexed_fasta import FastaSequence
+        if all(isinstance(sequence, FastaSequence) for sequence in sequences_i):
+            from .fasta_windows import FastaWindows
+            core = self.chunksize
+            if adapt_chunksize:
+                core = adapted_core_chunk_size(
+                    max(map(len, sequences_i)), chunk_size=self.chunksize,
+                    parallel_factor=parallel_factor, upper_only=self.upper_only, overlap=self.overlap,
+                )
+            coordinates = []
+            for name, sequence in zip(sequence_names, sequences_i):
+                count = max(1, math.ceil(len(sequence) / core)) if pad else len(sequence) // core
+                coordinates.extend([name, strand, i * core + 1, min((i + 1) * core, len(sequence))]
+                                   for i in range(count))
+            if strand == "-":
+                coordinates.reverse()
+            windows = FastaWindows(dict(zip(sequence_names, sequences_i)), coordinates,
+                                   core, flank_size, strand, self.upper_only)
+            return windows, coordinates if coords else None, core + 2 * flank_size
 
         if adapt_chunksize:
             max_len = max([len(seq) for seq in sequences_i])

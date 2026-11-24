@@ -270,6 +270,8 @@ def prepare_inference_genome(
         )
 
     output_genome = OrderedDict()
+    from ..indexed_fasta import FastaRecord, PackedSequenceStore
+    packed_store = PackedSequenceStore() if any(isinstance(r[1], FastaRecord) for r in records) else None
     segments_by_packed: Dict[str, List[PackedSegment]] = {}
     packed_lengths: Dict[str, int] = {}
     used_names = set(original_lengths)
@@ -285,7 +287,8 @@ def prepare_inference_genome(
         nonlocal current_name, current_parts, current_segments, current_len
         if not current_parts:
             return
-        output_genome[current_name] = _make_seq_record(current_name, "".join(current_parts))
+        make_record = packed_store.record if packed_store is not None else _make_seq_record
+        output_genome[current_name] = make_record(current_name, "".join(current_parts))
         segments_by_packed[current_name] = current_segments
         packed_lengths[current_name] = current_len
         current_name = ""

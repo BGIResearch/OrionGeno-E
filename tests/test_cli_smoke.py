@@ -52,6 +52,7 @@ class TestCLIBasics:
             "evidence-export",
             "evidence-merge",
             "dropped-transcripts",
+            "tissue-annotate",
         ],
     )
     def test_main_cli_subcommand_help(self, command):

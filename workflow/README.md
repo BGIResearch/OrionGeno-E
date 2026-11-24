@@ -118,12 +118,34 @@ Advanced users may override `merge_model`, `merge_features`, and
 `merge_features_manifest` to reuse separately prepared assets. When the external
 evidence branch is disabled, an explicit matching feature table is required.
 
+Protein predictors are cached in a `protein/` directory beside the generated
+feature table. Updating RNA evidence or merge policy regenerates the table
+without rerunning unchanged CDS translation or DIAMOND searches. Content hashes
+bind the protein cache to its query, genome, homolog FASTA, tools and extraction
+code; changes to those dependencies or corrupted results trigger recomputation.
+
+Prediction uses `prediction.work_dir` to retain completed decoded windows after
+an interruption. Resume with the same workflow command. Window contents, model,
+parameters, code and runtime settings must match for reuse; final annotation
+assembly still runs in its original order. Successful prediction removes this
+work directory. Protein alignment can run alongside RNA assembly when the
+configured CPU and memory budgets permit.
+
 ## Resources
 
 - `--cores` limits the total CPUs available to a direct Snakemake invocation.
 - `external_evidence.tool_threads` configures individual tool thread requests.
-- `external_evidence.tool_memory_mb` supplies scheduling requests; use
-  `--resources mem_mb=64000` or a profile to set an overall memory limit.
+- `run_workflow.sh` automatically budgets 80% of available host/container RAM.
+  Set top-level `memory_mb: 8192` to lower that cap, in MB. A CLI
+  `--resources mem_mb=...` can lower it further; other resources such as `gpu`
+  are retained. Direct Snakemake calls still need `--resources mem_mb=...`.
+  Readable cgroup limits cap the host estimate. If the container hides its cgroup
+  files, set `memory_mb` to a budget within the container's known RAM limit.
+- `external_evidence.tool_memory_mb` supplies individual scheduling requests.
+  Jobs whose requests exceed the total budget fail before launch, with a clear
+  error, rather than having their declared RAM silently reduced. Requests are
+  estimates, not operating-system limits; measure tools on the target assembly.
+  Rules without a specific request receive a 2048 MB default in the launcher.
 - `prediction.devices` accepts `auto` or a comma-separated GPU list.
 - `prediction.threads` (default 4) sets the combined CPU budget for prediction
   workers. The allocated value is passed as `ORIONGENO_CPU_BUDGET`; BLAS/OpenMP
@@ -147,6 +169,20 @@ GPU, use `prediction.devices: "0"` and
 Insufficient memory, fewer cores, or larger explicit per-tool overrides can still
 serialize them. The launcher derives its total cores from top-level `threads`,
 independently of `external_evidence.threads`; an explicit `--cores` overrides it.
+
+Prediction and Python evidence helpers index FASTA line offsets and read genomic
+intervals on demand. Prediction materializes at most 32 MiB of normal one-hot
+window inputs per internal group (one window is the minimum); boundary inputs
+are also generated in batches. Decoded label canvases larger than 64 MiB spill
+to temporary disk, and UTR conflict checks avoid copying whole chromosomes.
+Packed short scaffolds and compressed direct FASTA inputs also use temporary
+disk. Set `TMPDIR` to a fast local disk with enough free space before launching.
+These changes preserve window coordinates, strand encodings and annotation rules,
+including tissue labels. They trade additional disk I/O for lower RAM use.
+Models, annotation records and third-party indexes still need RAM; concurrent
+unrelated jobs can reduce headroom after launch, so this cannot guarantee immunity
+from an operating-system OOM kill. Resume the same command to reuse completed
+workflow products and compatible decoded-window checkpoints.
 
 Short-read and long-read alignments now stream SAM directly into `samtools sort`,
 avoiding a complete unsorted BAM write/read. Their thread and memory requests

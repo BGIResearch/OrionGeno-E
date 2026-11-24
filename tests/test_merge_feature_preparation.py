@@ -245,3 +245,32 @@ def test_workflow_passes_the_resolved_protein_source_to_features(tmp_path, sourc
     from oriongeno.merge_features.prepare import input_paths
 
     assert str(expected) in input_paths(spec)
+
+
+@pytest.mark.skipif(not shutil.which("diamond") or not shutil.which("gffread"),
+                    reason="requires DIAMOND and gffread")
+@pytest.mark.parametrize("full", [False, True])
+def test_rna_and_policy_changes_reuse_protein_features(tmp_path, monkeypatch, full):
+    from oriongeno.merge_features import protein
+
+    config = fixture_inputs(tmp_path)
+    if full:
+        config["policy"]["candidate_processing"] = "full"
+    features, manifest = tmp_path / "features.tsv", tmp_path / "completion.json"
+    prepare_features(config, features, manifest)
+    original = features.read_bytes()
+    cached = tmp_path / "protein/protein_features.json"
+    stamp = cached.stat().st_mtime_ns
+
+    def unexpected(*args):
+        pytest.fail("Unchanged protein inputs must not rerun translation or DIAMOND")
+    monkeypatch.setattr(protein, "execute", unexpected)
+    rna = Path(config["samples"][0]["gtf"])
+    rna.write_text(rna.read_text().replace('TPM "8"', 'TPM "16"'))
+    config["policy"]["decision_min_score"] = 3
+    prepare_features(config, features, manifest)
+    assert features.read_bytes() != original
+    assert cached.stat().st_mtime_ns == stamp
+    with features.open() as stream:
+        row = next(csv.DictReader(stream, delimiter="\t"))
+    assert float(row["rna_stranded_weighted_log_tpm_max"]) == pytest.approx(math.log1p(16))

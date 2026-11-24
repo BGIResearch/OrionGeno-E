@@ -130,6 +130,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     output_path = os.fspath(output_path)
     provenance_tsv_path = os.fspath(provenance_tsv_path or f"{output_path}.provenance.tsv")
     run_manifest_path = os.fspath(run_manifest_path or f"{output_path}.run_manifest.json")
+    attributes_tsv_path = os.fspath(request.outputs.attributes_tsv_path or f"{output_path}.attributes.tsv")
     input_paths = [
         oriongeno_path, evidence_path, reference_genome_path, coding_qc_genome_path, splice_qc_scores_path,
         *learned_inputs, *feature_inputs,
@@ -139,7 +140,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
                                 *manifest_inputs]),
     ]
     output_paths = [output_path, summary_path, decision_summary_path,
-                    provenance_tsv_path, run_manifest_path]
+                    provenance_tsv_path, run_manifest_path, attributes_tsv_path]
     seen_paths = {}
     for is_output, paths in ((False, input_paths), (True, output_paths)):
         for path in paths:
@@ -184,6 +185,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
             decision_summary_path=decision_summary_path,
             provenance_tsv_path=provenance_tsv_path,
             run_manifest_path=run_manifest_path,
+            attributes_tsv_path=attributes_tsv_path,
         ),
         MergePolicy(
             mode=mode,

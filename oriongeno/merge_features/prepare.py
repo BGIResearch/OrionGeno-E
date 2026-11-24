@@ -218,10 +218,14 @@ def prepare_features(config, features_path, manifest_path, threads=1):
         if config.get("policy", {}).get("candidate_processing") == "full":
             from .predictions import build_full_rows
 
-            rows, protein, extra = build_full_rows(config, genome, work, threads)
+            rows, protein, extra = build_full_rows(
+                config, genome, work, threads, protein_directory=features_path.parent / "protein",
+                input_fingerprints=fingerprints,
+            )
         elif any(m["CDS"] for m in models.values()):
             protein = extract_protein(
-                config["oriongeno"], config["genome"], config.get("proteins", ""), work, threads
+                config["oriongeno"], config["genome"], config.get("proteins", ""),
+                features_path.parent / "protein", threads, input_fingerprints=fingerprints,
             )
             rows = assemble(
                 models,

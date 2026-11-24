@@ -17,6 +17,7 @@ from .provenance import (
     write_run_manifest,
 )
 from .request import MergeRequest
+from .gff_attributes import ATTRIBUTE_PROFILE
 
 
 def initialize_summary(request: MergeRequest) -> dict[str, object]:
@@ -45,6 +46,7 @@ def initialize_summary(request: MergeRequest) -> dict[str, object]:
         "sources": [],
         "provenance_tsv": provenance_tsv_path,
         "run_manifest": run_manifest_path,
+        "attributes_tsv": os.fspath(request.outputs.attributes_tsv_path),
     }
 
     return summary
@@ -57,6 +59,7 @@ def write_header(output_handle):
         "##oriongeno-evidence-merge-implementation-sha256 "
         f"{evidence_merge_implementation_sha256()}\n"
     )
+    output_handle.write(f"#!oriongeno-attribute-profile {ATTRIBUTE_PROFILE}\n")
 
 
 def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_rows, *, artifact_paths=None):
@@ -131,11 +134,13 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
         artifact_entries=[
             ("merged_gff", output_path),
             ("provenance_tsv", provenance_tsv_path),
+            ("attributes_tsv", request.outputs.attributes_tsv_path),
             ("decision_summary", decision_summary_path),
             ("merge_summary", summary_path),
         ],
         artifact_paths=artifact_paths,
         parameters={
+            "gff_attributes": summary["gff_attributes"],
             **({"candidate_processing": "full"} if request.policy.candidate_processing == "full" else {}),
             "candidate_min_support_sources": candidate_min_support_sources,
             "decision_min_score": decision_min_score,

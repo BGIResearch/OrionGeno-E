@@ -1,7 +1,9 @@
 """Resource and file dependencies shared by workflow rules (no ML imports)."""
 
 from pathlib import Path
-import json
+# The standalone index validator must also run without the package on sys.path.
+if __name__ != "__main__":
+    from oriongeno.prediction_checkpoint import checkpoint_inputs as checkpoint_inputs
 
 
 def alignment_threads(allocated, align_requested, sort_requested):
@@ -19,24 +21,17 @@ def alignment_threads(allocated, align_requested, sort_requested):
     return align, sort
 
 
-def checkpoint_inputs(checkpoint):
-    """Track inference assets, including indexed shards, without training state."""
-    root = Path(checkpoint)
-    files = {root / "config.json"}
-    # from_pretrained prefers safetensors when both formats are available.
-    for name in ("model.safetensors", "model.safetensors.index.json",
-                 "pytorch_model.bin", "pytorch_model.bin.index.json"):
-        candidate = root / name
-        if candidate.is_file():
-            files.add(candidate)
-            if name.endswith(".index.json"):
-                index = json.loads(candidate.read_text(encoding="utf-8"))
-                files.update(root / name for name in index["weight_map"].values())
-            break
-    else:
-        # Expose a concrete missing input to Snakemake instead of a directory.
-        files.add(root / "model.safetensors")
-    return sorted(str(path) for path in files)
+def memory_request(megabytes, budget):
+    """Reject oversized jobs before Snakemake silently caps their declarations."""
+    def resolve(wildcards):
+        requested = int(megabytes)
+        if budget is not None and requested > int(budget):
+            raise ValueError(
+                f"Job requests {requested} MB but workflow budget is {budget} MB; "
+                "use a larger-memory host or lower this job's configured request only after measuring it"
+            )
+        return requested
+    return resolve
 
 
 def validate_hisat2_index(prefix):

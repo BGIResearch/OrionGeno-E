@@ -27,7 +27,6 @@ if RUN_PROTEIN_DEDUPLICATE:
     rule oriongeno_evidence_protein_alignment:
         input:
             genome=config["genome"],
-            transcripts=EVIDENCE_MERGED_TRANSCRIPTS_GTF,
             deduplicated=EVIDENCE_DEDUPLICATED_PROTEINS,
         output:
             alignment_gff=EVIDENCE_PROTEIN_ALIGNMENT_GFF,
@@ -39,7 +38,7 @@ if RUN_PROTEIN_DEDUPLICATE:
         threads:
             EVIDENCE_MINIPROT_THREADS,
         resources:
-            mem_mb=EVIDENCE_MINIPROT_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_MINIPROT_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             runner=RUNNER,
             env_prefix=ENV_PREFIX,

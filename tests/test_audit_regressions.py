@@ -87,7 +87,7 @@ def test_gff_readers_follow_parent_and_sort_each_transcripts_exons(children_firs
 
 def existing_outputs(request, tmp_path):
     paths = {name: tmp_path / name / "result.txt"
-             for name in ("summary_path", "provenance_tsv_path", "run_manifest_path")}
+             for name in ("summary_path", "provenance_tsv_path", "run_manifest_path", "attributes_tsv_path")}
     if request.policy.mode != "Original":
         paths["decision_summary_path"] = tmp_path / "decisions" / "result.tsv"
     request = replace(request, outputs=replace(request.outputs, **paths))
@@ -102,14 +102,16 @@ def existing_outputs(request, tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["Original", "Linear", "Nonlinear"])
-@pytest.mark.parametrize("failure", ["provenance", "summary", "manifest"])
+@pytest.mark.parametrize("failure", ["provenance", "summary", "manifest", "attributes"])
 def test_audit_write_failure_preserves_the_whole_previous_bundle(tmp_path, monkeypatch, mode, failure):
     request, before = existing_outputs(request_for(tmp_path, mode), tmp_path)
 
     def fail(*args, **kwargs):
         raise OSError("injected audit write failure")
 
-    if failure == "summary":
+    if failure == "attributes":
+        monkeypatch.setattr(engine, "compact_annotation", fail)
+    elif failure == "summary":
         monkeypatch.setattr(run_artifacts.json, "dump", fail)
     else:
         monkeypatch.setattr(run_artifacts, "write_provenance_tsv" if failure == "provenance"

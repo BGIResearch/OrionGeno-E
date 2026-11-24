@@ -183,26 +183,30 @@ def write_clustered_annotation_records(
                 record_indices.sort(key=lambda index: (
                     ref.source.annotation.records[index].fields[2] not in TRANSCRIPT_FEATURES, index
                 ))
+            extra_attributes = dict(provenance_by_transcript.get(
+                (ref.source.key, ref.transcript.transcript_id), {},
+            ))
+            transcript_biotype = resolved_transcript_biotype(ref)
+            extra_attributes.update(gene_biotype=gene_biotype, transcript_biotype=transcript_biotype)
+            if "pseudogene" in transcript_biotype.lower():
+                extra_attributes["pseudo"] = "true"
+            if not any(ref.source.annotation.records[index].fields[2] in TRANSCRIPT_FEATURES
+                       for index in record_indices):
+                # Exon/CDS-only GTFs need a parent feature when exported as GFF3.
+                tid = ref.transcript.transcript_id
+                seqid, strand, left, right = ref.span
+                record = AnnotationRecord(
+                    [seqid, ref.source.label, "mRNA" if ref.transcript.cds_segments else "transcript",
+                     str(left), str(right), ".", strand, ".", f"ID={tid}"], 0,
+                )
+                _write_rewritten_record(
+                    record=record, source=ref.source, output_handle=output_handle, stats=stats,
+                    merged_gene_id=gene_id, extra_attributes=extra_attributes,
+                )
             for record_index in record_indices:
                 record = ref.source.annotation.records[record_index]
                 if record.fields[2] == "gene":
                     continue
-                extra_attributes = dict(
-                    provenance_by_transcript.get(
-                        (ref.source.key, ref.transcript.transcript_id),
-                        {},
-                    )
-                )
-                if record.fields[2] in TRANSCRIPT_FEATURES:
-                    transcript_biotype = resolved_transcript_biotype(ref)
-                    extra_attributes.update(
-                        {
-                            "gene_biotype": gene_biotype,
-                            "transcript_biotype": transcript_biotype,
-                        }
-                    )
-                    if "pseudogene" in transcript_biotype.lower():
-                        extra_attributes["pseudo"] = "true"
                 _write_rewritten_record(
                     record=record,
                     source=ref.source,

@@ -78,7 +78,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
         threads:
             EVIDENCE_HISAT2_BUILD_THREADS,
         resources:
-            mem_mb=EVIDENCE_HISAT2_BUILD_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_HISAT2_BUILD_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             env_prefix=ENV_PREFIX,
             index_prefix=EVIDENCE_HISAT2_INDEX_PREFIX,

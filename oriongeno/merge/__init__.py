@@ -3,8 +3,8 @@
 Call ``merge_annotation_files(MergeRequest(inputs, outputs, policy))`` with
 ``MergeInputs``, ``MergeOutputs``, and optional ``AnnotationInputSpec`` sources. ``DecisionGating`` and ``OrionGenoCodingQc``
 hold the scoring and coding policies; their defaults are defined in ``config``.
-The function returns the existing summary mapping and writes the existing GFF,
-decision, provenance, and run-manifest formats.
+The function returns a summary and writes a compact GFF with full-attribute,
+decision, provenance, and run-manifest sidecars.
 
 Shared annotation operations are public in ``annotation``, ``transcripts``,
 ``coding``, ``evidence``, and ``writer``. CLI parsing belongs to ``cli``.

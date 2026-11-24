@@ -52,6 +52,8 @@ def validate_config(config: Mapping[str, Any]) -> list[str]:
     )
 
     _positive_int(config, "threads", "threads", errors)
+    if config.get("memory_mb", "auto") != "auto":
+        _positive_int(config, "memory_mb", "memory_mb", errors)
     _positive_int(config, "diagnostic_tail_lines", "diagnostic_tail_lines", errors)
     _optional_nonempty(config, "runner", "runner", errors)
     _optional_nonempty(config, "environment_report", "environment_report", errors)

@@ -8,6 +8,30 @@ import numpy as np
 from .window_stitching import boundary_transition
 
 
+class _WindowLabels:
+    def __init__(self, labels, first, lengths, offsets):
+        self.labels, self.first, self.lengths, self.offsets = labels, first, lengths, offsets
+
+    def __len__(self):
+        return int(self.offsets[-1])
+
+    def __getitem__(self, key):
+        if isinstance(key, slice):
+            start, stop, step = key.indices(len(self))
+            if step != 1:
+                raise ValueError("Window label slices must be contiguous")
+            parts = []
+            while start < stop:
+                index = int(np.searchsorted(self.offsets, start, side="right")) - 1
+                end = min(stop, int(self.offsets[index + 1]))
+                parts.append(np.asarray(self.labels[self.first + index])[
+                    start - self.offsets[index]:end - self.offsets[index]])
+                start = end
+            return np.concatenate(parts) if parts else np.empty(0, dtype=np.int8)
+        index = int(np.searchsorted(self.offsets, key, side="right")) - 1
+        return self.labels[self.first + index][key - self.offsets[index]]
+
+
 def state_runs(path, offset):
     changes = np.r_[0, np.flatnonzero(np.diff(path)) + 1, len(path)]
     return [[int(path[a]), int(offset + a), int(offset + b - 1)]
@@ -38,13 +62,18 @@ def repair_conflicts(labels, coords, chunks, strand, checks, callback):
             origin = int(coords[first][2])
             lengths = [int(c[3])-int(c[2])+1 for c in coords[first:last+1]]
             offsets = np.r_[0, np.cumsum(lengths)]
-            path = np.concatenate([np.asarray(labels[i])[:lengths[i-first]] for i in range(first, last+1)])
+            path = _WindowLabels(labels, first, lengths, offsets)
+            max_bases = int(os.environ.get('ORIONGENO_UTR_REPAIR_MAX_BASES', '4000000'))
             seam = check['left_end'] - origin + 1
             left, right = seam-1, seam
             while left >= 0 and 15 <= path[left] <= 19:
                 left -= 1
+                if seam - left > max_bases:
+                    raise MemoryError('Complete conflict interval exceeds UTR repair base budget')
             while right < len(path) and 15 <= path[right] <= 19:
                 right += 1
+                if right - left > max_bases:
+                    raise MemoryError('Complete conflict interval exceeds UTR repair base budget')
             # Half-open editable interval covers complete UTR exons and introns.
             left += 1
             if left == 0 or right == len(path):
@@ -53,7 +82,6 @@ def repair_conflicts(labels, coords, chunks, strand, checks, callback):
                          windows_spanned=int(np.count_nonzero((offsets[:-1] < right) & (offsets[1:] > left))))
             anchor = 64
             a, b = max(0, left-anchor), min(len(path), right+anchor)
-            max_bases = int(os.environ.get('ORIONGENO_UTR_REPAIR_MAX_BASES', '4000000'))
             if b-a > max_bases:
                 raise MemoryError('Complete conflict interval exceeds UTR repair base budget')
             margin = 40000

@@ -8,10 +8,9 @@ from ..fasta_io import open_fasta_text
 
 
 def load_genome(genome_path):
-    from Bio import SeqIO
+    from ..indexed_fasta import IndexedFasta
 
-    with open_fasta_text(genome_path) as file:
-        return SeqIO.to_dict(SeqIO.parse(file, "fasta"))
+    return IndexedFasta(genome_path, records=True)
 
 
 def count_fasta_records(genome_path):

@@ -33,7 +33,7 @@ def request_at(tmp_path):
 @pytest.mark.parametrize("mode,output_name", [
     (mode, name)
     for mode in ("Original", "Linear", "Nonlinear")
-    for name in ("output_path", "summary_path", "provenance_tsv_path", "run_manifest_path",
+    for name in ("output_path", "summary_path", "provenance_tsv_path", "run_manifest_path", "attributes_tsv_path",
                  *(() if mode == "Original" else ("decision_summary_path",)))
 ])
 def test_merge_outputs_cannot_overwrite_annotation_inputs(tmp_path, mode, output_name):
@@ -51,11 +51,12 @@ def test_merge_outputs_cannot_overwrite_annotation_inputs(tmp_path, mode, output
 
 
 @pytest.mark.parametrize("other_output", ["output_path", "provenance_tsv_path",
-                                        "run_manifest_path", "decision_summary_path"])
+                                        "run_manifest_path", "decision_summary_path", "attributes_tsv_path"])
 def test_merge_outputs_cannot_collide_with_default_audit_paths(tmp_path, other_output):
     request = make_learned_request(request_at(tmp_path))
     suffixes = {"provenance_tsv_path": ".provenance.tsv",
-                "run_manifest_path": ".run_manifest.json", "decision_summary_path": ".decision.tsv"}
+                "run_manifest_path": ".run_manifest.json", "decision_summary_path": ".decision.tsv",
+                "attributes_tsv_path": ".attributes.tsv"}
     path = (request.outputs.output_path if other_output == "output_path" else
             str(request.outputs.output_path) + suffixes[other_output])
     request = replace(request, outputs=replace(request.outputs, summary_path=path))

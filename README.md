@@ -27,6 +27,7 @@ Choose the path that matches your inputs.
 | [Try the bundled example](#1-try-the-cpu-example) | Included Arabidopsis genome, BAM, proteins, and predictions | Linux CPU |
 | [Annotate a new assembly](#2-annotate-a-new-assembly) | Genome FASTA, compatible OrionGeno checkpoint, RNA or EST evidence, and optionally homologous proteins | Linux x86-64 and NVIDIA GPU |
 | [Merge two existing annotations](#3-merge-existing-annotations) | OrionGeno and evidence GFF/GTF for the same assembly | CPU |
+| [Add tissue expression labels](docs/tissue-annotation.md) | Final annotation, matching genome, and two-column RNA sample sheet | Linux CPU |
 
 ### 1. Try the CPU example
 

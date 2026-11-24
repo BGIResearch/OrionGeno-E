@@ -8,6 +8,7 @@ from dataclasses import replace
 from ..merge_modes import MERGE_MODE_ORIGINAL
 from .annotation import open_text
 from .integration import integrate_learned, integrate_structures
+from .gff_attributes import compact_annotation
 from .preparation import prepare_request
 from .request import MergeRequest
 from .run_artifacts import finalize_artifacts, initialize_summary, write_header
@@ -47,6 +48,9 @@ def merge_annotation_files(request: MergeRequest) -> dict[str, object]:
         with open_text(staged_paths[output_path], "wt") as output_handle:
             write_header(output_handle)
             source_stats, provenance_rows = integrate(staged_request, output_handle, summary, coding_qc_genome)
+        summary["gff_attributes"] = compact_annotation(
+            staged_paths[output_path], staged_request.outputs.attributes_tsv_path,
+        )
         if summary.get("decision_summary"):
             summary["decision_summary"] = os.fspath(request.outputs.decision_summary_path)
         summary = finalize_artifacts(request, summary, source_stats, provenance_rows,

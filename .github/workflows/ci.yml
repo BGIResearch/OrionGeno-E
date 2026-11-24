@@ -45,6 +45,7 @@ jobs:
           oriongeno evidence-merge --help
           oriongeno project-train --help
           oriongeno project-update --help
+          oriongeno tissue-annotate --help
 
   core:
     name: Core inference and workflow regressions (CPU)

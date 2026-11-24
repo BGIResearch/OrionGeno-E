@@ -43,16 +43,23 @@ automatically; there is no `--schedule` option.
 | `--devices` (multi only) | `auto` | GPU IDs or automatic discovery. |
 | `--window-task-size` (multi only) | `32` | Maximum windows per worker job with multiple GPUs. |
 | `--window-sizing` | `legacy` | Keep fixed padding, or choose `compact-short` for short scaffolds / `compact` for short scaffolds and tail windows. Reduced padding can change predictions. |
-| `--work-dir` (multi only) | Derived from output | Dedicated temporary work directory. |
-| `--keep-work-dir` (multi only) | Disabled | Retain temporary files after success. |
+| `--work-dir` (multi only) | Derived from output for multiple GPUs | Dedicated directory for resumable decoded windows. Also enables caching with one GPU. |
+| `--keep-work-dir` (multi only) | Disabled | Retain decoded windows and worker logs after success. |
 
 The workflow uses `prediction.gene_filter_mode: none` for evidence integration.
 Workflow configuration also exposes `prediction.window_sizing` and
 `prediction.window_task_size`, and uses `prediction.threads` as the CPU budget
 across its GPU workers. See [workflow resources](../workflow/README.md#resources).
-At least one prediction output must be enabled. Failed worker-based runs retain
-their work directory for diagnosis. The in-process single-GPU route does not
-create a worker work directory.
+At least one prediction output must be enabled. With a work directory, failed
+runs retain completed decoded windows. Repeat the same command to resume:
+matching windows skip model-forward and HMM decoding, while annotation assembly
+runs again in its original order. Cache keys include actual encoded window data,
+model weights, prediction parameters, code and runtime library/environment settings.
+Incomplete or invalid cache files are recomputed; NumPy object loading is disabled.
+Use one dedicated work directory per concurrent run and keep genome/model inputs
+outside it. Successful runs remove the work directory unless `--keep-work-dir`
+is set. Single-GPU `multi` without `--work-dir` keeps the in-process path without
+a disk cache. Snakemake supplies `prediction.work_dir` for either GPU layout.
 
 ## Memory and assembly controls
 

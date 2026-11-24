@@ -68,9 +68,12 @@ def compact_prediction_groups(predictor, strand_inputs, context, max_chunks=0):
                     if hasattr(values, "detach"):
                         values = values.detach().cpu().numpy()
                     if head not in destination:
-                        destination[head] = np.zeros(item["x_data"].shape[:2], dtype=values.dtype)
+                        from .inference_runtime import decoded_array
+                        destination[head] = decoded_array(item["x_data"].shape[:2], values.dtype)
                     start = 0 if item["strand"] == "+" else item["x_data"].shape[1] - length
                     destination[head][index, start:start + length] = values[row]
+                    from .inference_runtime import release_decoded_pages
+                    release_decoded_pages(destination[head])
     logging.info("Window sizing %s: model bases %d -> %d (%.2f%% fewer)",
                  context.window_sizing, original_bases, processed_bases,
                  100 * (1 - processed_bases / max(1, original_bases)))

@@ -16,7 +16,7 @@ if PSEUDOGENE_OPTIONS["search_enabled"]:
         threads:
             EVIDENCE_MINIPROT_THREADS,
         resources:
-            mem_mb=EVIDENCE_MINIPROT_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_MINIPROT_MEM_MB, workflow.global_resources.get("mem_mb")),
         log:
             os.path.join(EVIDENCE_LOG_DIR, "12c_pseudogene_search.log"),
         params:
@@ -70,7 +70,7 @@ rule oriongeno_evidence_pseudogene_catalog:
         models=PSEUDOGENE_CATALOG_PREFIX + ".models.gff3",
         manifest=PSEUDOGENE_CATALOG_PREFIX + ".manifest.json",
     resources:
-        mem_mb=EVIDENCE_MINIPROT_MEM_MB,
+        mem_mb=memory_request(EVIDENCE_MINIPROT_MEM_MB, workflow.global_resources.get("mem_mb")),
     log:
         os.path.join(EVIDENCE_LOG_DIR, "12d_pseudogene_catalog.log"),
     params:

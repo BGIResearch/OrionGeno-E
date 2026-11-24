@@ -138,3 +138,33 @@ def test_work_directory_requires_ownership_and_preserves_output(tmp_path):
     cleanup_work_dir(owned, output)
     assert not owned.exists()
     assert output.read_text() == 'prediction'
+
+
+def test_single_gpu_work_directory_resumes_after_failure_and_cleans_on_success(monkeypatch, tmp_path):
+    from oriongeno import prediction_runner
+
+    monkeypatch.setattr(os, "environ", dict(os.environ))
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=SimpleNamespace(is_initialized=lambda: False)))
+    work = tmp_path / "work"
+    args = build_multi_parser().parse_args([
+        "--genome", str(tmp_path / "input.fa"), "--checkpoint", str(tmp_path / "weights"),
+        "--output", str(tmp_path / "output.gff3"), "--devices", "1", "--batch-size", "1",
+        "--work-dir", str(work),
+    ])
+    retained = work / "completed-window"
+    calls = []
+
+    def predict(options, session):
+        assert session["checkpoint_dir"] == str(work)
+        assert session["checkpoint_devices"] == ["1"]
+        calls.append(1)
+        if len(calls) == 1:
+            retained.write_text("completed")
+            raise RuntimeError("worker stopped")
+        assert retained.read_text() == "completed"
+    monkeypatch.setattr(prediction_runner, "run_prediction", predict)
+    with pytest.raises(RuntimeError, match="worker stopped"):
+        run_multi_prediction(args)
+    assert retained.exists()
+    run_multi_prediction(args)
+    assert not work.exists()

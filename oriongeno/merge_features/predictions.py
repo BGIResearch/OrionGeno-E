@@ -54,7 +54,7 @@ def _decisions(config, genome, sources, queries, qc):
     }
 
 
-def build_full_rows(config, genome, directory, threads):
+def build_full_rows(config, genome, directory, threads, *, protein_directory=None, input_fingerprints=None):
     from oriongeno.merge.annotation import open_text
     from .prepare import assemble
 
@@ -94,7 +94,11 @@ def build_full_rows(config, genome, directory, threads):
     protein = {}
     rows = []
     if queries:
-        protein = extract_protein(pool, config["genome"], config.get("proteins", ""), directory, threads)
+        protein = extract_protein(
+            pool, config["genome"], config.get("proteins", ""),
+            protein_directory if protein_directory is not None else directory, threads,
+            input_fingerprints=input_fingerprints,
+        )
         rows = assemble(
             annotation_models(pool), _decisions(config, genome, sources, queries, qc), protein,
             extract_rna(pool, config["samples"]), extract_splice(pool, genome, config["pwm"], qc_path),

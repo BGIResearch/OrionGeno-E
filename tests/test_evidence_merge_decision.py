@@ -42,6 +42,12 @@ from oriongeno.merge.transcripts import phase_signature_text, transcript_phase_s
 from oriongeno.merge.writer import write_clustered_annotation_records
 
 
+def archived_attributes(output_path, feature_id):
+    with open(f"{output_path}.attributes.tsv", encoding="utf-8", newline="") as handle:
+        return next(row["attributes"] for row in csv.DictReader(handle, delimiter="\t")
+                    if row["feature_id"] == feature_id)
+
+
 def test_pseudogene_review_uses_retained_cds_blocks_and_strand(tmp_path):
     prediction = tmp_path / "prediction.gff"
     prediction.write_text(
@@ -407,6 +413,8 @@ def test_coding_qc_repair_is_written_in_place_with_provenance(tmp_path, learned_
     ]
     transcript_line = next(line for line in output.splitlines() if "\tmRNA\t" in line)
     assert "ID=OrionGeno_tx1" in transcript_line
+    assert "coding_qc_repair" not in transcript_line
+    transcript_line = archived_attributes(output_path, "OrionGeno_tx1")
     assert "coding_qc_repair=true" in transcript_line
     assert "coding_qc_original_reasons=internal_stop" in transcript_line
     assert "coding_qc_repair_source=Evidence" in transcript_line
@@ -477,6 +485,8 @@ def test_coding_qc_repairs_compatible_single_exon_model(tmp_path, learned_merge)
     output = output_path.read_text(encoding="utf-8")
     transcript_line = next(line for line in output.splitlines() if "\tmRNA\t" in line)
     assert "ID=OrionGeno_tx1" in transcript_line
+    assert "coding_qc_repair" not in transcript_line
+    transcript_line = archived_attributes(output_path, "OrionGeno_tx1")
     assert "coding_qc_repair=true" in transcript_line
     assert "\tCDS\t31\t201\t" in output
     assert "\tCDS\t1\t201\t" not in output
@@ -1171,6 +1181,8 @@ def test_exact_cds_hybrid_uses_oriongeno_for_coding_and_evidence_for_structure(
     assert gene[1] == "OrionGeno"
     assert transcript[1] == "Evidence"
     assert "ID=EVIDENCE_et1" in transcript[8]
+    assert "origin_source" not in transcript[8]
+    transcript[8] = archived_attributes(output_path, "EVIDENCE_et1")
     assert "origin_source=Evidence" in transcript[8]
     assert "evidence_source=Evidence" in transcript[8]
     assert "agreement_type=exact_cds" in transcript[8]
@@ -1273,6 +1285,8 @@ def test_merge_emits_traceable_gff_provenance_and_hashed_manifest(tmp_path):
         line for line in output_path.read_text(encoding="utf-8").splitlines() if "\tmRNA\t" in line
     )
     assert "provenance_id=PRV_" in transcript_line
+    assert "selection_reason" not in transcript_line
+    transcript_line = archived_attributes(output_path, "OrionGeno_tx1")
     assert "origin_source=OrionGeno" in transcript_line
     assert "origin_transcript_id=tx1" in transcript_line
     assert "selection_reason=original_source_retained" in transcript_line
@@ -1322,7 +1336,8 @@ def test_Original_replacement_is_traceable(tmp_path):
     output_text = output_path.read_text(encoding="utf-8")
     assert "ID=OrionGeno_tx1" not in output_text
     assert "ID=EVIDENCE_ev1" in output_text
-    assert "selection_reason=original_same_cds_utr_replacement" in output_text
+    assert "selection_reason" not in output_text
+    assert "selection_reason=original_same_cds_utr_replacement" in archived_attributes(output_path, "EVIDENCE_ev1")
     assert summary["merge_mode"] == "Original"
     provenance_text = (tmp_path / "merged.gff.provenance.tsv").read_text(encoding="utf-8")
     assert "replaces_same_cds_utr" in provenance_text

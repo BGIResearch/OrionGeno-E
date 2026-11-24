@@ -26,6 +26,11 @@ forward passes with CPU HMM decoding; otherwise HMM decoding falls back to the
 GPU. The multi-GPU entry point distributes model windows across persistent workers, while
 the coordinator assembles annotations and restores original scaffold coordinates.
 
+FASTA intervals and one-hot windows are read as needed. Large decoded label
+arrays and packed scaffold sequences use temporary disk instead of resident
+whole-genome copies. The workflow launcher limits concurrent stages with an
+automatic host/container RAM budget; see [workflow resources](../workflow/README.md#resources).
+
 The workflow uses `prediction.gene_filter_mode: none` to retain candidates for
 integration. Direct prediction also defaults to `none`; use
 `--gene-filter-mode strict` to apply final gene filtering. See

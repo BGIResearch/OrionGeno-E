@@ -13,7 +13,7 @@ rule oriongeno_evidence_transcript_merge:
     threads:
         EVIDENCE_GFFCOMPARE_THREADS,
     resources:
-        mem_mb=EVIDENCE_GFFCOMPARE_MEM_MB,
+        mem_mb=memory_request(EVIDENCE_GFFCOMPARE_MEM_MB, workflow.global_resources.get("mem_mb")),
     params:
         runner=RUNNER,
         env_prefix=ENV_PREFIX,

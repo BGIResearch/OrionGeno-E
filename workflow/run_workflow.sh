@@ -171,6 +171,48 @@ PYEOF
   fi
 fi
 
+user_args=("$@")
+memory_budget="$(python3 - "$CONFIGFILE" <<'PYEOF'
+import sys
+import yaml
+from oriongeno.memory_budget import workflow_memory_mb
+with open(sys.argv[1]) as stream:
+    config = yaml.safe_load(stream) or {}
+print(workflow_memory_mb(config.get("memory_mb", "auto")))
+PYEOF
+)"
+# Preserve other user resources; cap an explicit memory budget to current headroom.
+resource_position=-1
+memory_position=-1
+for i in "${!user_args[@]}"; do
+  case "${user_args[$i]}" in
+    --resources=mem_mb=*) resource_position="$i"; memory_position="$i" ;;
+    --resources|--resources=*) resource_position="$i" ;;
+    mem_mb=*) memory_position="$i" ;;
+  esac
+done
+if [[ "$memory_position" -ge 0 ]]; then
+  requested_memory="${user_args[$memory_position]##*mem_mb=}"
+  if [[ ! "$requested_memory" =~ ^[1-9][0-9]*$ ]]; then
+    echo "--resources mem_mb must be a positive integer" >&2
+    exit 2
+  fi
+  (( requested_memory < memory_budget )) && memory_budget="$requested_memory"
+  if [[ "${user_args[$memory_position]}" == --resources=* ]]; then
+    user_args[$memory_position]="--resources=mem_mb=$memory_budget"
+  else
+    user_args[$memory_position]="mem_mb=$memory_budget"
+  fi
+elif [[ "$resource_position" -ge 0 ]]; then
+  i=$((resource_position + 1))
+  user_args=("${user_args[@]:0:$i}" "mem_mb=$memory_budget" "${user_args[@]:$i}")
+else
+  snakemake_args+=(--resources "mem_mb=$memory_budget")
+fi
+snakemake_args+=(--default-resources mem_mb=2048)
+echo "  memory budget: $memory_budget MB (80% of available host/cgroup memory, capped by memory_mb)"
+set -- "${user_args[@]}"
+
 print_run_context
 
 if ! is_dry_run "$@" && needs_required_tools "$@"; then

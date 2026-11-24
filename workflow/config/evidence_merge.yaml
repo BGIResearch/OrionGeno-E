@@ -13,6 +13,9 @@ runner: python
 # Total CPU budget used by run_workflow.sh. Direct Snakemake calls use --cores.
 # Per-job budgets below leave room for prediction and evidence to overlap.
 threads: 8
+# Total RAM budget for run_workflow.sh; auto uses 80% of currently available
+# host/container memory. An integer MB value lowers that cap.
+memory_mb: auto
 # Set true in production/local override configs to fail early when configured
 # input files are missing. Leave false in this public template.
 validate_input_files: false
@@ -113,8 +116,8 @@ external_evidence:
     diamond: *evidence_threads
     export: 1
   # Optional per-tool memory requests for Snakemake scheduling, in MB.
-  # They do not change tool command-line options. Use a Snakemake profile or
-  # --resources mem_mb=... to make the scheduler enforce this limit.
+  # They do not change tool command-line options. run_workflow.sh automatically
+  # enforces a total RAM budget; direct Snakemake calls need --resources mem_mb=... .
   tool_memory_mb:
     hisat2_build: 16000
     hisat2: 16000
@@ -269,6 +272,7 @@ evidence_merge:
   # All merge modes emit a normalized transcript provenance registry and a
   # SHA-256 run manifest. Empty values use paths derived from merged_output.
   provenance_tsv: ""
+  # Full pre-compaction attributes are always written to <merged_output>.attributes.tsv.
   run_manifest: ""
   decision_min_score: 2.0
   # Decision-score components. These values are passed through Snakemake to

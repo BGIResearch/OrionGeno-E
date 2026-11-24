@@ -38,7 +38,7 @@ from oriongeno.merge_modes import LEARNED_MERGE_MODES, normalize_merge_mode
 from benchmark_summary import write_benchmark_summary
 from environment_report import write_environment_report
 from log_diagnostics import safe_write_failure_diagnostics, write_failure_diagnostics
-from runtime_resources import checkpoint_inputs
+from runtime_resources import checkpoint_inputs, memory_request
 from oriongeno.multi_predict import parse_device_list
 from workflow.lib.learned_inputs import configure_learned_inputs
 from workflow_config import (
@@ -509,7 +509,7 @@ if RUN_ORIONGENO:
         threads:
             int(PREDICTION_CONFIG.get("threads", 4)),
         resources:
-            mem_mb=int(PREDICTION_CONFIG.get("mem_mb", 16000)),
+            mem_mb=memory_request(int(PREDICTION_CONFIG.get("mem_mb", 16000)), workflow.global_resources.get("mem_mb")),
             gpu=len(PREDICTION_DEVICES),
         benchmark:
             PREDICTION_BENCHMARK,
@@ -671,12 +671,15 @@ rule merge_oriongeno_evidence:
         merged=MERGED_OUTPUT,
         summary=MERGE_SUMMARY,
         provenance=MERGE_PROVENANCE_TSV,
+        attributes=MERGED_OUTPUT + ".attributes.tsv",
         manifest=MERGE_RUN_MANIFEST,
         decision=MERGE_DECISION_SUMMARY if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY else [],
     log:
         config.get("merge_log", "logs/evidence_merge.log"),
     benchmark:
         MERGE_BENCHMARK,
+    resources:
+        mem_mb=memory_request(4000, workflow.global_resources.get("mem_mb")),
     params:
         runner=RUNNER,
         merge_mode=MERGE_MODE,

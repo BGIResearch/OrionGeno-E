@@ -30,7 +30,7 @@ if RUN_FUNCTIONAL_EVIDENCE:
         log:
             os.path.join(EVIDENCE_LOG_DIR, "15_functional_diamond_db.log"),
         resources:
-            mem_mb=EVIDENCE_DIAMOND_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_DIAMOND_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             db_prefix=EVIDENCE_FUNCTIONAL_DB_PREFIX,
             env_prefix=ENV_PREFIX,
@@ -58,7 +58,7 @@ if RUN_FUNCTIONAL_EVIDENCE:
         threads:
             EVIDENCE_DIAMOND_THREADS,
         resources:
-            mem_mb=EVIDENCE_DIAMOND_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_DIAMOND_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             db_prefix=EVIDENCE_FUNCTIONAL_DB_PREFIX,
             env_prefix=ENV_PREFIX,
@@ -172,7 +172,7 @@ rule oriongeno_external_evidence:
     threads:
         EVIDENCE_EXPORT_THREADS,
     resources:
-        mem_mb=EVIDENCE_EXPORT_MEM_MB,
+        mem_mb=memory_request(EVIDENCE_EXPORT_MEM_MB, workflow.global_resources.get("mem_mb")),
     params:
         runner=RUNNER,
     shell:

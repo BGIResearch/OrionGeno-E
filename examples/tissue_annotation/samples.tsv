@@ -1,0 +1,9 @@
+sample_path	tissue
+/data/brain_1_R1.fastq.gz	brain
+/data/brain_1_R2.fastq.gz	brain
+/data/brain_2_R1.fastq.gz	brain
+/data/brain_2_R2.fastq.gz	brain
+/data/liver_1_R1.fastq.gz	liver
+/data/liver_1_R2.fastq.gz	liver
+/data/heart_1_R1.fastq.gz	heart
+/data/heart_1_R2.fastq.gz	heart

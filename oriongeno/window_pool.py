@@ -308,8 +308,9 @@ def run_window_prediction(args, devices):
         os.environ.update(worker_environment(1))
         os.environ["CUDA_VISIBLE_DEVICES"] = str(devices[0])
         logging.info("Single GPU %s: running inference directly without worker IPC.", devices[0])
-        return run_prediction(single)
-    if len(devices) == 1:
+        if not args.work_dir:
+            return run_prediction(single)
+    if len(devices) == 1 and cuda_initialized:
         # Embedded callers may already own a CUDA context. Changing their
         # visibility mask would not remap that context; isolate the worker.
         logging.info("CUDA is already initialized; using an isolated GPU worker.")
@@ -317,12 +318,20 @@ def run_window_prediction(args, devices):
     config.update(use_hmm=runner.USE_HMM and single.output_gene, upper_only=runner.UPPER_ONLY,
                   parallel_factor=_resolve_parallel_factor(single, single.seq_len + 2 * single.flank_size,
                                                            single.seq_len))
-    work_dir = prepare_work_dir(args.work_dir or args.output + ".windows", args.output, args.keep_work_dir)
+    work_dir = prepare_work_dir(args.work_dir or args.output + ".windows", args.output, True)
+    if any(Path(path).expanduser().resolve().is_relative_to(Path(work_dir))
+           for path in (args.genome, args.checkpoint)):
+        raise ValueError("Genome and model checkpoint must be outside the prediction work directory")
     pool = None
     success = False
     try:
-        pool = WindowPool(devices, config, work_dir, task_size=args.window_task_size)
-        run_prediction(single, session={"window_pool": pool, "batch_size": pool.batch_size})
+        session = {"checkpoint_dir": work_dir, "checkpoint_devices": devices}
+        if len(devices) == 1 and not cuda_initialized:
+            run_prediction(single, session=session)
+        else:
+            pool = WindowPool(devices, config, work_dir, task_size=args.window_task_size)
+            session.update(window_pool=pool, batch_size=pool.batch_size)
+            run_prediction(single, session=session)
         success = True
     finally:
         if pool is not None:

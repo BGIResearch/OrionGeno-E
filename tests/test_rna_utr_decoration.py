@@ -114,7 +114,8 @@ def test_single_exon_uses_one_abundant_rna_and_does_not_promote_rejected(tmp_pat
         assert row["learned_eligible"] == "true"
         if probability >= 0.5:
             assert ts[0].exon_segments == [("c", "+", 5, 30)]
-            assert "rna_utr_transcript_id=high" in out.read_text()
+            assert "rna_utr_transcript_id" not in out.read_text()
+            assert row["rna_utr_transcript_id"] == "high"
         else:
             assert not ts
             assert summary["integration"]["rna_utr_updated_transcripts"] == 0

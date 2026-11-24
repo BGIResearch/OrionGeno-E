@@ -11,5 +11,7 @@ dependencies:
   - miniprot=0.18
   - diamond=2.2.0
   - samtools
+  - hisat2
+  - minimap2
   - stringtie=3.0.0
   - blast

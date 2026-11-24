@@ -78,6 +78,7 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
                         for p in (REPO_ROOT / "oriongeno" / module).glob("*.py")) +
                  [str(REPO_ROOT / "oriongeno" / "evidence_tools" / name)
                   for name in ("transcript_tools.py", "fasta_io.py", "sequence_utils.py")] +
+                 [str(REPO_ROOT / "oriongeno" / "indexed_fasta.py")] +
                  ([str(REPO_ROOT / "oriongeno" / "evidence_tools" / "prediction_splice_qc.py"),
                    str(REPO_ROOT / "oriongeno" / "cds_conventions.py")]
                   if MERGE_CONFIG.get("candidate_processing") == "full" else []),
@@ -87,7 +88,7 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
         threads:
             EVIDENCE_CONFIG.get("tool_threads", {}).get("diamond", THREADS)
         resources:
-            mem_mb=EVIDENCE_CONFIG.get("tool_memory_mb", {}).get("diamond", 32000)
+            mem_mb=memory_request(EVIDENCE_CONFIG.get("tool_memory_mb", {}).get("diamond", 32000), workflow.global_resources.get("mem_mb")),
         log:
             str(Path(MERGE_FEATURES).parent / "preparation.log")
         params:

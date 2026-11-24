@@ -41,6 +41,7 @@ class MergeOutputs:
     decision_summary_path: AnnotationPath | None = None
     provenance_tsv_path: AnnotationPath | None = None
     run_manifest_path: AnnotationPath | None = None
+    attributes_tsv_path: AnnotationPath | None = None
 
 
 @dataclass(frozen=True)

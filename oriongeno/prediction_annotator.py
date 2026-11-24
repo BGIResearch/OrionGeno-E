@@ -1142,7 +1142,9 @@ class PredictionAnnotator:
 
         # Row lists also support compact tails with unequal window lengths.
         y_label = [np.asarray(row) for row in y_label]
-        f_chunks = list(f_chunks)
+        from .data_processing.fasta_windows import FastaWindows
+        if not isinstance(f_chunks, FastaWindows):
+            f_chunks = list(f_chunks)
         if correct_y_label is not None:
             correct_y_label = [np.asarray(row) for row in correct_y_label]
         # Convert minus-strand batches back to genomic coordinate order.
@@ -1174,15 +1176,7 @@ class PredictionAnnotator:
                     if left_context <= 0 or right_context <= 0:
                         continue
                     if coords[i][1] == "+":
-                        re_pred_inp.append(
-                            np.concatenate(
-                                [
-                                    f_chunks[i],
-                                    f_chunks[i + 1],
-                                ],
-                                axis=0,
-                            )
-                        )
+                        re_pred_inp.append((i, i + 1))
                         if correct_y_label is not None:
                             re_correct_y_label.append(
                                 np.concatenate(
@@ -1196,15 +1190,7 @@ class PredictionAnnotator:
                         left_replace = left_context
                         right_replace = right_context
                     else:
-                        re_pred_inp.append(
-                            np.concatenate(
-                                [
-                                    f_chunks[i + 1],
-                                    f_chunks[i],
-                                ],
-                                axis=0,
-                            )
-                        )
+                        re_pred_inp.append((i + 1, i))
                         if correct_y_label is not None:
                             re_correct_y_label.append(
                                 np.concatenate(
@@ -1231,20 +1217,22 @@ class PredictionAnnotator:
         # chunks, producing a centered window twice the normal chunk length.
         if re_pred_inp:
             boundary_batch_size = max(1, batch_size // BOUNDARY_REPREDICTION_LENGTH_FACTOR)
-            re_pred = self._predict_boundary_windows(
-                re_pred_inp, re_correct_y_label or None, boundary_batch_size,
-            )
-
-            for current_re, meta in zip(re_pred, re_pred_meta):
-                if meta["reverse"]:
-                    current_re = current_re[::-1]
-                i = meta["index"]
-                left_replace = meta["left_replace"]
-                right_replace = meta["right_replace"]
-                y_label[i][-left_replace:] = current_re[:left_replace]
-                y_label[i + 1][:right_replace] = current_re[
-                    left_replace : left_replace + right_replace
-                ]
+            for start in range(0, len(re_pred_inp), boundary_batch_size):
+                end = start + boundary_batch_size
+                windows = [np.concatenate([f_chunks[a], f_chunks[b]])
+                           for a, b in re_pred_inp[start:end]]
+                oracle = re_correct_y_label[start:end] if re_correct_y_label else None
+                re_pred = self._predict_boundary_windows(windows, oracle, boundary_batch_size)
+                for current_re, meta in zip(re_pred, re_pred_meta[start:end]):
+                    if meta["reverse"]:
+                        current_re = current_re[::-1]
+                    i = meta["index"]
+                    left_replace = meta["left_replace"]
+                    right_replace = meta["right_replace"]
+                    y_label[i][-left_replace:] = current_re[:left_replace]
+                    y_label[i + 1][:right_replace] = current_re[
+                        left_replace : left_replace + right_replace
+                    ]
 
         from .data_processing.window_stitching import stitch_window_ranges, has_complete_coding_path
 

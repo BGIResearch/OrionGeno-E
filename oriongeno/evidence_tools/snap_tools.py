@@ -74,6 +74,10 @@ def gff3_to_zff_lines(fasta_lines: Iterable[str], gff_lines: Iterable[str]) -> l
 def mask_fasta_around_loci_lines(
     fasta_lines: Iterable[str], locus_lines: Iterable[str], padding: int = 2000
 ) -> list[str]:
+    return list(iter_masked_fasta(fasta_lines, locus_lines, padding))
+
+
+def iter_masked_fasta(fasta_lines, locus_lines, padding=2000):
     """Mask the genome except for transcript-free loci plus flanking sequence."""
     genome = load_genome(fasta_lines)
     intervals: dict[str, list[tuple[int, int]]] = {}
@@ -84,14 +88,21 @@ def mask_fasta_around_loci_lines(
         start = max(1, int(fields[3]) - padding)
         end = min(len(genome[fields[0]]), int(fields[4]) + padding)
         intervals.setdefault(fields[0], []).append((start, end))
-    output: list[str] = []
     for contig, sequence in genome.items():
-        masked = bytearray(b"N" * len(sequence))
-        encoded = sequence.encode("ascii")
-        for start, end in intervals.get(contig, []):
-            masked[start - 1 : end] = encoded[start - 1 : end]
-        output.append(f">{contig}\n{masked.decode('ascii')}\n")
-    return output
+        yield f">{contig}\n"
+        regions = sorted(intervals.get(contig, []))
+        region_index = 0
+        for left in range(0, len(sequence), 1024 * 1024):
+            right = min(len(sequence), left + 1024 * 1024)
+            masked = bytearray(b"N" * (right - left))
+            while region_index < len(regions) and regions[region_index][1] <= left:
+                region_index += 1
+            for start, end in regions[region_index:]:
+                if start > right:
+                    break
+                a, b = max(left, start - 1), min(right, end)
+                masked[a - left:b - left] = sequence[a:b].encode("ascii")
+            yield masked.decode("ascii") + "\n"
 
 
 def snap_prediction_gtf_lines(lines: Iterable[str], suffix: str) -> list[str]:
@@ -273,7 +284,8 @@ def main(argv: list[str] | None = None) -> None:
         with Path(args.fasta).open(encoding="utf-8") as fasta, Path(args.loci).open(
             encoding="utf-8"
         ) as loci:
-            output = mask_fasta_around_loci_lines(fasta, loci, args.padding)
+            sys.stdout.writelines(iter_masked_fasta(fasta, loci, args.padding))
+            return
     elif args.command == "prediction-gtf":
         output = snap_prediction_gtf_lines(sys.stdin, args.suffix)
     elif args.command == "model-span-qc":

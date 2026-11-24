@@ -34,7 +34,7 @@ from oriongeno.project_training.training import assign_splits, fit_models
 from workflow.lib.workflow_config import validate_config
 
 
-def protein_stub(query, *args):
+def protein_stub(query, *args, **kwargs):
     return {tid: {"protein_search_status": "not_provided", **dict.fromkeys(PROTEIN_COLUMNS[1:], "")}
             for tid, model in read_annotation(query).transcripts.items() if model.cds_segments}
 

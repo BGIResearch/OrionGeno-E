@@ -1,7 +1,13 @@
 """Translate CDS candidates and search the configured homologous proteins."""
 
+import hashlib
+import json
+import logging
 import math
+import os
+import shutil
 from pathlib import Path
+from oriongeno.merge.provenance import _sha256_file
 from .common import annotation_models, execute, fasta, save
 
 FIELDS = [
@@ -22,9 +28,48 @@ FIELDS = [
 ]
 
 
-def extract_protein(query, genome, proteins, directory, threads):
+def extract_protein(query, genome, proteins, directory, threads, *, input_fingerprints=None):
+    """Reuse protein predictors independently of RNA inputs and merge policy."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
+    inputs = [query, genome] + ([proteins] if proteins else [])
+    known = input_fingerprints or {}
+    tools = ["gffread"] + (["diamond"] if proteins else [])
+    executables = {name: shutil.which(name) for name in tools}
+    for name, executable in executables.items():
+        if executable is None:
+            raise FileNotFoundError(f"Required protein feature tool is unavailable: {name}")
+    package = Path(__file__).resolve().parents[1]
+    code = [Path(__file__), Path(__file__).with_name("common.py"),
+            package / "merge/annotation.py", package / "annotation_io.py",
+            package / "fasta_io.py", package / "cds_conventions.py"]
+    signature = {
+        "inputs": [known.get(os.fspath(path)) or _sha256_file(path) for path in inputs],
+        "tools": {name: _sha256_file(executable) for name, executable in executables.items()},
+        "threads": threads,
+        "code": {str(path.relative_to(package)): _sha256_file(path) for path in code},
+    }
+    result_path = directory / "protein_features.json"
+    try:
+        cached = json.loads(result_path.read_text(encoding="utf-8"))
+        rows = cached["rows"]
+        digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        if cached["signature"] == signature and cached["sha256"] == digest:
+            logging.info("Reusing protein features: %s", result_path)
+            return rows
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    rows = _extract_protein(query, genome, proteins, directory, threads)
+    if signature["inputs"] != [_sha256_file(path) for path in inputs]:
+        raise ValueError("A protein feature input changed during preparation.")
+    digest = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+    temporary = result_path.with_suffix(".json.tmp")
+    save(temporary, {"signature": signature, "rows": rows, "sha256": digest})
+    os.replace(temporary, result_path)
+    return rows
+
+
+def _extract_protein(query, genome, proteins, directory, threads):
     translate = ["gffread", query, "-g", genome, "-S", "-y", directory / "translated.fa"]
     execute(translate, directory / "translation.log")
     sequences = {}

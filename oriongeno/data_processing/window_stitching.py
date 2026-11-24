@@ -1,6 +1,7 @@
 """Join feature ranges only across valid, adjacent HMM state transitions."""
 from ..hmm_layer.gene_pred_hmm_topology import BASE_GENE_PRED_TRANSITIONS, BASE_GENE_PRED_STATE_NAMES
 import numpy as np
+from itertools import chain, pairwise
 
 
 def has_complete_coding_path(regions, sequence, labels, coords, strand):
@@ -27,13 +28,14 @@ def has_complete_coding_path(regions, sequence, labels, coords, strand):
         next_position = right + 1
     if next_position != end + 1 or not pieces:
         return False
-    path = np.concatenate(pieces)
     if strand == "-":
-        path = path[::-1]
-    if path[0] != 7 or path[-1] != 14 or np.count_nonzero(path == 7) != 1 or np.count_nonzero(path == 14) != 1:
+        pieces = [piece[::-1] for piece in pieces[::-1]]
+    if (pieces[0][0] != 7 or pieces[-1][-1] != 14
+            or sum(np.count_nonzero(piece == 7) for piece in pieces) != 1
+            or sum(np.count_nonzero(piece == 14) for piece in pieces) != 1):
         return False
     return all(int(target) in BASE_GENE_PRED_TRANSITIONS.get(int(source), ())
-               for source, target in zip(path[:-1], path[1:]))
+               for source, target in pairwise(chain.from_iterable(pieces)))
 
 
 def boundary_transition(left_state, right_state, strand):

@@ -3,6 +3,40 @@ import logging
 import os
 
 
+def decoded_array(shape, dtype):
+    """Spill large label canvases to an anonymous temporary file."""
+    import tempfile
+    import shutil
+    import numpy as np
+
+    size = int(np.prod(shape)) * np.dtype(dtype).itemsize
+    if size <= 64 * 1024**2:
+        return np.zeros(shape, dtype=dtype)
+    if shutil.disk_usage(tempfile.gettempdir()).free < size + 64 * 1024**2:
+        raise OSError("Insufficient temporary disk space for decoded windows; set TMPDIR to a larger disk")
+    with tempfile.TemporaryFile() as handle:
+        if hasattr(os, "posix_fallocate"):
+            os.posix_fallocate(handle.fileno(), 0, size)
+        else:
+            block = bytes(min(size, 1024**2))
+            remaining = size
+            while remaining:
+                count = min(len(block), remaining)
+                handle.write(block[:count])
+                remaining -= count
+        return np.memmap(handle, mode="w+", shape=shape, dtype=dtype)
+
+
+def release_decoded_pages(array):
+    import mmap
+    import numpy as np
+
+    if isinstance(array, np.memmap):
+        array.flush()
+        if hasattr(array._mmap, "madvise") and hasattr(mmap, "MADV_DONTNEED"):
+            array._mmap.madvise(mmap.MADV_DONTNEED)
+
+
 def predict_with_memory_backoff(predictor, chunks, **kwargs):
     """Retry a complete window group when forward/HMM overlap exhausts VRAM.
 
@@ -13,9 +47,17 @@ def predict_with_memory_backoff(predictor, chunks, **kwargs):
     import sys
 
     kwargs.setdefault("save", False)
+    checkpoint = getattr(predictor, "window_checkpoint", None)
+    if checkpoint is not None:
+        key, cached = checkpoint.load(chunks, kwargs)
+        if cached is not None:
+            return cached
     while True:
         try:
-            return predictor.get_prediction_outputs(chunks, **kwargs)
+            result = predictor.get_prediction_outputs(chunks, **kwargs)
+            if checkpoint is not None:
+                checkpoint.save(key, result)
+            return result
         except Exception as error:
             # Only a predictor using PyTorch can raise its CUDA OOM. Resolve
             # that already-loaded backend after failure so NumPy-only callers

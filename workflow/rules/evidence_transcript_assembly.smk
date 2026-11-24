@@ -14,7 +14,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
         threads:
             EVIDENCE_STRINGTIE_THREADS,
         resources:
-            mem_mb=EVIDENCE_STRINGTIE_MEM_MB,
+            mem_mb=memory_request(EVIDENCE_STRINGTIE_MEM_MB, workflow.global_resources.get("mem_mb")),
         params:
             runner=RUNNER,
             env_prefix=ENV_PREFIX,
@@ -51,7 +51,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
             threads:
                 EVIDENCE_STRINGTIE_THREADS,
             resources:
-                mem_mb=EVIDENCE_STRINGTIE_MEM_MB,
+                mem_mb=memory_request(EVIDENCE_STRINGTIE_MEM_MB, workflow.global_resources.get("mem_mb")),
             params:
                 env_prefix=ENV_PREFIX,
                 stringtie_threads=_scaled_tool_threads(EVIDENCE_STRINGTIE_THREADS),
@@ -88,7 +88,7 @@ if RUN_DIRECT_TRANSCRIPT_ASSEMBLY:
             threads:
                 EVIDENCE_STRINGTIE_THREADS,
             resources:
-                mem_mb=EVIDENCE_STRINGTIE_MEM_MB,
+                mem_mb=memory_request(EVIDENCE_STRINGTIE_MEM_MB, workflow.global_resources.get("mem_mb")),
             params:
                 runner=RUNNER,
                 env_prefix=ENV_PREFIX,

@@ -244,12 +244,18 @@ def _predict_internal_chunks(
     total_groups,
     strand_label,
 ):
+    from .inference_runtime import decoded_array, release_decoded_pages
     if getattr(context, "window_sizing", "legacy") != "legacy":
         from .window_layout import compact_prediction_groups
         return compact_prediction_groups(predictor, strand_inputs, context,
                                          MAX_CHUNKS_PER_INFERENCE_GROUP)
     max_chunk_count = max(item["x_data"].shape[0] for item in strand_inputs)
     chunk_span = _internal_chunk_span(len(strand_inputs))
+    # Bound host-side one-hot inputs even when a single chromosome exceeds the group target.
+    data = strand_inputs[0]["x_data"]
+    window_bytes = int(np.prod(data.shape[1:])) * data.dtype.itemsize
+    memory_span = max(1, 32 * 1024**2 // max(1, window_bytes * len(strand_inputs)))
+    chunk_span = memory_span if chunk_span is None else min(chunk_span, memory_span)
     if chunk_span is None or chunk_span >= max_chunk_count:
         chunk_span = max_chunk_count
     internal_total = max(1, int(np.ceil(max_chunk_count / chunk_span)))
@@ -280,7 +286,7 @@ def _predict_internal_chunks(
             continue
 
         if len(sub_chunks) == 1:
-            combined_chunks = sub_chunks[0]
+            combined_chunks = np.asarray(sub_chunks[0])
         else:
             combined_chunks = np.concatenate(sub_chunks, axis=0)
         if internal_total > 1:
@@ -310,22 +316,24 @@ def _predict_internal_chunks(
                 gene_chunk = _as_numpy(prediction_outputs["gene"][output_slice])
                 gene_output = item_outputs.get("gene")
                 if gene_output is None:
-                    gene_output = np.empty(
+                    gene_output = decoded_array(
                         (item["x_data"].shape[0],) + gene_chunk.shape[1:],
                         dtype=gene_chunk.dtype,
                     )
                     item_outputs["gene"] = gene_output
                 gene_output[item_start:item_end] = gene_chunk
+                release_decoded_pages(gene_output)
             if context.output_repeat:
                 repeat_chunk = _as_numpy(prediction_outputs["repeat"][output_slice])
                 repeat_output = item_outputs.get("repeat")
                 if repeat_output is None:
-                    repeat_output = np.empty(
+                    repeat_output = decoded_array(
                         (item["x_data"].shape[0],) + repeat_chunk.shape[1:],
                         dtype=repeat_chunk.dtype,
                     )
                     item_outputs["repeat"] = repeat_output
                 repeat_output[item_start:item_end] = repeat_chunk
+                release_decoded_pages(repeat_output)
             offset += chunk_count
 
         del combined_chunks, prediction_outputs, sub_chunks, sub_items
@@ -403,6 +411,7 @@ def _predict_genome_records(
             if session is not None:
                 session["predictor"] = predictor
 
+        predictor.window_checkpoint = getattr(context, "window_checkpoint", None)
         strand_batches = _strand_batches(context.strands)
         max_strands_per_batch = max(len(strand_batch) for strand_batch in strand_batches)
         effective_group_target = max(1, GROUP_TARGET_SIZE // max_strands_per_batch)
@@ -652,6 +661,14 @@ def run_prediction(args, *, session=None):
                                        1 if cpu_decode or not USE_HMM else parallel_factor)
         logging.info("Compact window input alignment: %d; policy: %s",
                      context.window_alignment, context.window_sizing)
+    if session is not None and session.get("checkpoint_dir"):
+        from .prediction_checkpoint import PredictionCheckpoint
+
+        context.window_checkpoint = PredictionCheckpoint(
+            os.path.join(session["checkpoint_dir"], "checkpoints"), checkpoint_path,
+            {**vars(context), "use_hmm": USE_HMM, "upper_only": UPPER_ONLY,
+             "devices": session.get("checkpoint_devices", [])},
+        )
     if args.output_gene:
         context.boundary_audit_path = output_path + ".hmm_boundaries.jsonl"
         context.repair_audit_path = output_path + ".utr_repairs.jsonl"

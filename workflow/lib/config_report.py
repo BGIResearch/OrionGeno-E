@@ -62,6 +62,7 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "oriongeno_version": __version__,
         "base_dir": config.get("base_dir", ""),
+        "memory_mb": config.get("memory_mb", "auto"),
         "enabled_stages": {
             "oriongeno_prediction": run_prediction,
             "external_evidence": run_evidence,
@@ -233,6 +234,7 @@ def build_config_report(config: Mapping[str, Any]) -> dict[str, Any]:
             "splice_qc_scores": merge_config.get("splice_qc_scores", ""),
             "decision_summary": merge_config.get("decision_summary", ""),
             "provenance_tsv": merge_provenance_tsv,
+            "attributes_tsv": f"{merged_output}.attributes.tsv" if merged_output else "",
             "run_manifest": merge_run_manifest,
             "decision_min_score": merge_config.get("decision_min_score", ""),
             "trusted_prior": merge_config.get("trusted_prior", MERGE_DEFAULTS["trusted_prior"]),

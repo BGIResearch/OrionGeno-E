@@ -28,6 +28,17 @@ def load_genome(lines: Iterable[str]) -> dict[str, str]:
         >>> genome["chr2"]
         'TTAA'
     """
+    # File-backed callers can slice chromosomes after the input context closes.
+    from ..indexed_fasta import IndexedFasta
+    import os
+
+    path = getattr(lines, "name", None)
+    try:
+        at_start = lines.tell() == 0
+    except (AttributeError, OSError):
+        at_start = False
+    if at_start and isinstance(path, (str, os.PathLike)) and os.path.isfile(path):
+        return IndexedFasta(path)
     return {entry.identifier: entry.sequence for entry in iter_fasta_entries(lines) if entry.identifier}
 
 

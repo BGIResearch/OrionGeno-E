@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 
-from . import __version__, prediction_runner
+from . import __version__
 
 _PREDICTION_COMMANDS = {"predict", "prediction"}
 _COMMAND_ALIASES = {
@@ -19,6 +19,7 @@ _COMMAND_ALIASES = {
     "dropped-transcripts",
     "project-train",
     "project-update",
+    "tissue-annotate",
 }
 
 
@@ -38,12 +39,19 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
+    if args and args[0] == "tissue-annotate":
+        from .tissue_annotation import main as tissue_main
+
+        tissue_main(args[1:])
+        return
     if args and args[0] in {"project-train", "project-update"}:
         from .project_training.cli import main as project_main
 
         project_main(args)
         return
     if args and args[0] in _PREDICTION_COMMANDS:
+        from . import prediction_runner
+
         parser = prediction_runner.build_predict_parser()
         prediction_runner.run_prediction(parser.parse_args(args[1:]))
         return
@@ -82,6 +90,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args and not args[0].startswith("-"):
         raise _unknown_command_error(args[0])
+
+    from . import prediction_runner
 
     parser = prediction_runner.build_predict_parser()
     prediction_runner.run_prediction(parser.parse_args(args))

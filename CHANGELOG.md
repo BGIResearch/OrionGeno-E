@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- Read FASTA intervals and generate inference windows on demand; store large
+  decoded label arrays and packed scaffold sequences on temporary disk.
+- Budget workflow jobs from available host/container RAM, with configurable
+  memory caps and validation of individual job requests before launch.
+- Schedule protein alignment independently of RNA assembly and cache protein
+  predictors across RNA/policy updates, with input/tool/code content checks.
+- Limit tissue-stage cache invalidation to tools used by each stage and index
+  single-exon long-read support without changing overlap criteria.
+- Resume decoded prediction windows from dedicated work directories, with atomic
+  numeric caches bound to window contents, models, settings, code and runtime.
+
+- Publish compact RefSeq-style attributes for Original/Linear/Nonlinear merged
+  GFFs. Retain biological qualifiers and provenance links; archive every full
+  pre-compaction attribute column in a checksummed `.attributes.tsv` sidecar.
+  Publish merge diagnostics in the accompanying audit tables.
+
+- Add standalone `tissue-annotate` for fixed-reference gene expression profiles,
+  two-column sample sheets with checked R1/R2 pairing, tissue labels, TPM,
+  log1p Tau and enrichment evidence. Preserve unquantifiable models as NA.
+- Support raw long-read expression as a separate assay and consensus isoforms
+  as structural evidence only, with resumable alignment/quantification stages.
+
 ## v1.0.7
 
 - Apply one pseudogene admission policy to legacy and newly discovered candidates.

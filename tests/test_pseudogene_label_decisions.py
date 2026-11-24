@@ -128,6 +128,7 @@ def test_workflow_keeps_classical_audit_as_catalog_dependency(tmp_path):
         PSEUDOGENE_CATALOG_PREFIX=str(prefix), EVIDENCE_MINIPROT_MEM_MB=1024,
         RUN_CDS_EVIDENCE=False, ENV_PREFIX=sys.prefix, RUNNER=sys.executable)
     header = "import os\nfrom pathlib import Path\n" + f"REPO_ROOT=Path({str(ROOT)!r})\nconfig={{'genome': {str(genome)!r}}}\n"
+    header += "from workflow.lib.runtime_resources import memory_request\n"
     header += "\n".join(f"{key}={value!r}" for key,value in variables.items())
     header += "\ndef _benchmark_file(name): return str(Path(EVIDENCE_LOG_DIR)/(name+'.benchmark.tsv'))\n"
     header += f"rule all:\n    input: {str(output)!r}\n"
