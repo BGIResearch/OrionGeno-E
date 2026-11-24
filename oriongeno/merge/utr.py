@@ -8,7 +8,9 @@ from .annotation import (
     read_annotation,
 )
 from .constants import (
+    EVIDENCE_SOURCE_LABEL,
     TRANSCRIPT_FEATURES,
+    UTR_FEATURES,
 )
 from .models import (
     AnnotationRecord,
@@ -126,6 +128,9 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
             old_end = max(x[3] for x in (t.exon_segments or cds))
             for i in candidates:
                 exons, spec, donor_id, order, abundance = donors[i]
+                # A CDS-only RNA cannot replace a prediction's existing UTRs.
+                if t.has_explicit_utr and exons == cds:
+                    continue
                 clipped = [
                     (c, strand, max(a, start), min(z, end))
                     for c, strand, a, z in exons
@@ -148,7 +153,18 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
                 continue
             _, winner = min(compatible)
             exons, spec, donor_id, _, _ = donors[winner]
-            if exons == same_molecule_segments(t.exon_segments):
+            same_exons = exons == same_molecule_segments(t.exon_segments)
+            if same_exons and not t.has_explicit_utr:
+                continue
+            row = rows[(source.key, tid)]
+            row.update(
+                rna_utr_source=str(spec.label or "RNA"),
+                rna_utr_transcript_id=donor_id,
+                rna_utr_source_path=str(spec.path),
+                rna_utr_compatible_count=len(compatible),
+            )
+            if same_exons:
+                row["utr_source"] = EVIDENCE_SOURCE_LABEL
                 continue
             # Retire only this transcript's exon/UTR records. Shared records
             # remain available to siblings with their Parent list detached.
@@ -156,7 +172,7 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
             for i in list(t.record_indices):
                 record = annotation.records[i]
                 feature = record.fields[2]
-                if feature in {"exon", "UTR", "five_prime_UTR", "three_prime_UTR"}:
+                if feature == "exon" or feature in UTR_FEATURES:
                     others = tuple(x for x in record.parents if x != tid)
                     if others:
                         record.parents = others
@@ -213,13 +229,10 @@ def decorate_selected_oriongeno_utrs(sources, selected, rna_specs, decision_rows
             t.exon_segments = list(exons)
             t.transcript_span = (*exons[0][:2], exons[0][2], exons[-1][3])
             t.has_explicit_utr = utr_count > 0
-            row = rows[(source.key, tid)]
+            if utr_count:
+                row["utr_source"] = EVIDENCE_SOURCE_LABEL
             row.update(
                 rna_utr_updated="true",
-                rna_utr_source=str(spec.label or "RNA"),
-                rna_utr_transcript_id=donor_id,
-                rna_utr_source_path=str(spec.path),
-                rna_utr_compatible_count=len(compatible),
                 rna_utr_original_span=f"{old_start}-{old_end}",
                 rna_utr_final_span=f"{exons[0][2]}-{exons[-1][3]}",
             )

@@ -142,7 +142,7 @@ def load_manifest(path):
             {"tag": sample.tag, "files": [
                 checked_path(filename, Path(assembly["rnaseq_list"]).parent)
                 for filename in sample.files
-            ]} for sample in samples
+            ], **({"tissue": sample.tissue} if sample.tissue else {})} for sample in samples
         ]
         assembly["fingerprints"] = source_fingerprints(assembly, cache)
         result.append(assembly)

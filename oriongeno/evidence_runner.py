@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__
 from .evidence_tools.config import EVIDENCE_DEFAULTS
+from .evidence_tools.rnaseq_manifest import build_manifest
 from .merge_modes import MERGE_MODE_ORIGINAL
 
 DEFAULT_ENV_PREFIX = ""
@@ -103,6 +104,8 @@ def build_evidence_command(args: argparse.Namespace) -> list[str]:
         args.output_transcripts,
         _snakemake_summary_path(args),
     ]
+    if args.rnaseq_list and any(sample.get("tissue") for sample in build_manifest(args.rnaseq_list, None)["samples"]):
+        command.append(args.output_gff + ".tissue/tissue_annotation.manifest.json")
     if args.verbose:
         command.append("--printshellcmds")
     if args.debug:
@@ -192,6 +195,9 @@ def run_evidence(args: argparse.Namespace) -> dict[str, object]:
             "summary": _snakemake_summary_path(args),
         },
     }
+    tissue_manifest = args.output_gff + ".tissue/tissue_annotation.manifest.json"
+    if tissue_manifest in command:
+        summary["outputs"]["tissue_manifest"] = tissue_manifest
     if args.dry_run:
         if args.summary:
             summary_dir = os.path.dirname(args.summary)

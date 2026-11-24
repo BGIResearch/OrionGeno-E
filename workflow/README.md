@@ -1,7 +1,8 @@
 # Run the annotation workflow
 
 The Snakemake workflow connects sequence prediction, external evidence, optional
-prediction QC, and final annotation merging. Run commands from the repository root.
+prediction QC, final annotation merging, and tissue expression analysis when RNA
+libraries have tissue labels. Run commands from the repository root.
 
 For optional supervised project models, use the
 [`project-train` / `project-update` guide](../docs/project-training.md). Select an
@@ -34,26 +35,32 @@ complete defaults. Omitted keys inherit those defaults. Relative paths resolve
 against `base_dir`; a relative `base_dir` resolves from the launch directory.
 Use a different `base_dir` for each independent run.
 
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8 -n
+In `rnaseq.list`, each row supplies one library. Add a tissue name after the
+type tag to include it in the final gene expression reports:
 
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
-  --rerun-incomplete --show-failed-logs bam_preflight
-
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8 \
-  --rerun-incomplete --show-failed-logs
+```text
+/data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
+/data/liver_R1.fastq.gz /data/liver_R2.fastq.gz fastq liver
+/data/heart.bam bam heart
 ```
 
-The `-n` command constructs the job graph without running annotation tools. Keep
-`validate_input_files: true` to check configured input files early.
-Run the `bam_preflight` target before the full workflow when supplying RNA BAMs.
-It checks the BAM headers and sequence dictionaries against the genome FASTA
-and records reports under `external_evidence.work_dir`. Valid reports are reused
-by the sorting jobs. With a FASTQ- or EST-only configuration, the target has
-no BAM jobs.
+Run the complete workflow with one command:
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8
+```
+
+The default target runs all configured stages, including tissue reports after
+the final merge when the list contains tissue labels. No extra target, switch,
+or sample sheet is needed. See [tissue labels](#tissue-labels-in-rna-evidence).
+
+Keep `validate_input_files: true` to check configured input files early. Input
+BAM integrity and sequence dictionaries are checked automatically before sorting;
+reports are stored under `external_evidence.work_dir`. To run just those checks,
+append the optional `bam_preflight` target. To preview the job graph, add `-n`.
+To resume interrupted jobs with incomplete outputs, add
+`--rerun-incomplete --show-failed-logs`; completed products are reused.
 
 For EST or assembled transcripts, use the
 [EST template](config/evidence_merge.est.minimal.yaml). It explicitly clears
@@ -130,6 +137,17 @@ parameters, code and runtime settings must match for reuse; final annotation
 assembly still runs in its original order. Successful prediction removes this
 work directory. Protein alignment can run alongside RNA assembly when the
 configured CPU and memory budgets permit.
+
+## Tissue labels in RNA evidence
+
+Tissue names in the RNA list activate this stage automatically. The workflow
+reuses sorted BAMs and quantifies the final merged gene models. It writes
+`gene_sample_expression.tsv`, `gene_tissue_expression.tsv`, and
+`gene_tissue_summary.tsv` under `<merged-output>.tissue/`, with the final gene IDs.
+Unlabelled rows contribute to annotation construction only. Long-read transcript
+and consensus inputs provide tissue support records. See
+[tissue annotation](../docs/tissue-annotation.md) for output definitions and
+requirements for comparing tissues.
 
 ## Resources
 

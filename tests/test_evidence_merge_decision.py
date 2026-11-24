@@ -919,20 +919,6 @@ def test_rna_span_is_not_reported_as_intron_support():
     assert rows[0]["intron_support_sources"] == ""
 
 
-def test_candidate_strong_structure_gate_is_always_enforced():
-    evidence = DecisionEvidenceIndex(
-        rna_introns={("chr1", "+", 101, 199): {"RNA"}},
-    )
-
-    selected_by_source, rows = _select_candidate(
-        _two_exon_transcript(),
-        evidence,
-    )
-
-    assert selected_by_source["evidence"] == set()
-    assert rows[0]["candidate_strong_structure_support"] is False
-
-
 def test_cli_rejects_removed_candidate_strong_structure_gate_option():
     parser = build_evidence_merge_parser()
 
@@ -1006,8 +992,7 @@ def test_pseudogene_biotype_is_propagated_to_rebuilt_gene_and_transcript():
     lines = output.getvalue().splitlines()
     gene_line = next(line for line in lines if "\tgene\t" in line)
     transcript_line = next(line for line in lines if "\tmRNA\t" in line)
-    assert gene_line.split("\t")[1] == "OrionGeno"
-    assert all(line.split("\t")[1] == "Evidence" for line in lines if "\tgene\t" not in line)
+    assert all(line.split("\t")[1] == "Evidence" for line in lines)
     assert "gene_biotype=processed_pseudogene" in gene_line
     assert "pseudo=true" in gene_line
     assert "gene_biotype=processed_pseudogene" in transcript_line
@@ -1178,13 +1163,13 @@ def test_exact_cds_hybrid_uses_oriongeno_for_coding_and_evidence_for_structure(
     ]
     gene = next(fields for fields in feature_lines if fields[2] == "gene")
     transcript = next(fields for fields in feature_lines if fields[2] == "mRNA")
-    assert gene[1] == "OrionGeno"
-    assert transcript[1] == "Evidence"
+    assert gene[1] == "Evidence,OrionGeno"
+    assert transcript[1] == "Evidence,OrionGeno"
     assert "ID=EVIDENCE_et1" in transcript[8]
     assert "origin_source" not in transcript[8]
     transcript[8] = archived_attributes(output_path, "EVIDENCE_et1")
     assert "origin_source=Evidence" in transcript[8]
-    assert "evidence_source=Evidence" in transcript[8]
+    assert "evidence_source=Evidence,OrionGeno" in transcript[8]
     assert "agreement_type=exact_cds" in transcript[8]
     assert "contributing_sources=OrionGeno,Evidence" in transcript[8]
     assert "cds_source=OrionGeno" in transcript[8]

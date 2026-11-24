@@ -99,6 +99,7 @@ def test_full_candidates_use_model_and_keep_source_with_colliding_ids(tmp_path, 
     assert all(int(row["evidence_independent_source_count"]) == 0 for row in rows)
     if admission == "select":
         output = request.outputs.output_path.read_text()
+        assert "other\tOtherTool\tgene\t" in output
         assert "\tOtherTool\tCDS\t" in output
         identifiers = [record.record_id for record in read_annotation(request.outputs.output_path).records if record.record_id]
         assert len(identifiers) == len(set(identifiers))
@@ -379,6 +380,9 @@ def test_full_candidate_project_train_update_and_annotation_with_real_tools(tmp_
     additional = candidate.parent / "additional.json"
     additional.write_text(json.dumps(value))
     execute([sys.executable, "-B", "-m", "oriongeno", "project-update", "--manifest", str(additional), "--project", str(project), "--cores", "2"])
+    registry = json.loads((project / "project.json").read_text())
+    assert registry["current_version"] == "v0002"
+    assert len(registry["assemblies"]) == 2
     assert preserved == {path.name: _sha256_file(path) for path in first.iterdir()}
     old = json.loads((first / "split_links.json").read_text())
     current = project / "versions/v0002"
@@ -390,6 +394,10 @@ def test_full_candidate_project_train_update_and_annotation_with_real_tools(tmp_
     assert sum(row["label"] == "0" for row in rows) == 72
     assert sum(row["reason"] == "duplicate_raw_cds" and row["transcript_id"] == "copy_p0" for row in rows) == 2
     assert {row["source_label"] for row in rows} == {"OrionGeno", "OtherTool"}
+    metadata = json.loads((current / "training_manifest.json").read_text())
+    assert all(item["reference_labels_read_by_features"] is False for item in metadata["feature_products"])
+    for mode in ("linear", "nonlinear"):
+        assert (current / f"{mode}.pkl").is_file()
     completion = json.loads((project / "runs/donor_a/merge_features/completion.json").read_text())
     copied = [query for query, info in completion["prediction_queries"].items()
               if info["source_label"] == "OtherTool" and info["transcript_id"].startswith("copy_demo_")]

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,6 +29,46 @@ class TissueLibrary:
 READ_SUFFIX = re.compile(r"\.(fastq|fq|fasta|fa|fna)(\.gz)?$", re.IGNORECASE)
 MATE_SUFFIX = re.compile(r"^(.*)[._-](?:R)?([12])([._-]\d{3})?$", re.IGNORECASE)
 DATA_TYPES = {"short", "long", "isoform"}
+
+
+def tissue_bam_rows(samples, work_dir):
+    """Reuse evidence alignments while keeping short reads and isoform support separate."""
+    rows = []
+    seen_inputs = set()
+    for sample in samples:
+        if not sample.get("tissue") or sample.get("source") != "rnaseq":
+            continue
+        for filename in sample["files"]:
+            source = Path(filename).resolve()
+            if source in seen_inputs:
+                raise ValueError(f"RNA input appears in multiple tissue-labelled libraries: {source}")
+            seen_inputs.add(source)
+        tag = sample["tag"]
+        short = tag in {"fastq", "fasta", "bam", "mix", "bam_mix"}
+        products = [("short_bam", "short" if short else "isoform", sample["sample_id"])]
+        if tag in {"mix", "bam_mix"}:
+            products.append(("long_bam", "isoform", sample["sample_id"] + "_long"))
+        for key, kind, identifier in products:
+            rows.append({"sample_path": str((Path(work_dir) / sample["expected"][key]).resolve()),
+                         "tissue": sample["tissue"], "data_type": kind, "library_id": identifier})
+    return rows
+
+
+def write_tissue_bam_sheet(path, rows):
+    """Publish a stable input sheet outside the tissue output directory."""
+    stream = io.StringIO(newline="")
+    writer = csv.DictWriter(stream, fieldnames=["sample_path", "tissue", "data_type", "library_id"],
+                            delimiter="\t", lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+    content = stream.getvalue()
+    path = Path(path)
+    if path.exists() and path.read_text(encoding="utf-8") == content:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(content, encoding="utf-8", newline="")
+    os.replace(temporary, path)
 
 
 def read_sample_sheet(path: str | Path, default_strandedness="unstranded") -> list[TissueLibrary]:

@@ -115,57 +115,5 @@ class TestValidStop:
         assert valid_stop("NGA", 0) is False
 
 
-class TestCodonValidationScenarios:
-    """Test realistic codon validation scenarios using shared utilities."""
-
-    def test_cds_boundaries(self):
-        """Test checking CDS start and stop."""
-        from oriongeno.evidence_tools.codon_utils import valid_start, valid_stop
-
-        cds = "ATGAAACCCGGGTAA"
-
-        # Check start
-        start_codon = cds[0:3]
-        assert valid_start(start_codon) is True
-
-        # Check stop (code_type=0 for standard genetic code)
-        stop_codon = cds[-3:]
-        assert valid_stop(stop_codon, 0) is True
-
-    def test_invalid_cds(self):
-        """Test CDS with invalid start/stop."""
-        from oriongeno.evidence_tools.codon_utils import valid_start, valid_stop
-
-        # No ATG start
-        cds1 = "AAAGGGTAA"
-        assert valid_start(cds1[0:3]) is False
-
-        # No stop codon
-        cds2 = "ATGAAACCC"
-        assert valid_stop(cds2[-3:], 0) is False
-
-    def test_internal_stop_not_at_end(self):
-        """Test that internal stop codons are not mistaken for end."""
-        from oriongeno.evidence_tools.codon_utils import valid_stop
-
-        cds = "ATGTAAGGGTAG"
-        # Internal TAA should still be recognized as stop if checked
-        assert valid_stop(cds[3:6], 0) is True
-        # End TAG is also stop
-        assert valid_stop(cds[-3:], 0) is True
-
-    def test_mutually_exclusive(self):
-        """Test that start and stop codons are mutually exclusive."""
-        from oriongeno.evidence_tools.codon_utils import valid_start, valid_stop
-
-        # ATG is start, not stop
-        assert valid_start("ATG") is True
-        assert valid_stop("ATG", 0) is False
-
-        # TAA is stop, not start
-        assert valid_stop("TAA", 0) is True
-        assert valid_start("TAA") is False
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

@@ -1,8 +1,11 @@
 # Output reference
 
-The optional standalone `tissue-annotate` command adds gene-level tissue expression
-tables to an existing final annotation. See [tissue expression outputs](tissue-annotation.md)
-for pairing, TPM, Tau, enrichment and separate long-read evidence.
+Tissue labels in the RNA evidence list automatically add gene-level expression
+reports at `<merged-output>.tissue/` after the final gene models are available.
+The normal workflow command produces these tables alongside the annotation.
+See [tissue expression outputs](tissue-annotation.md) for TPM, Tau, enrichment,
+and separate long-read support. The optional standalone `tissue-annotate` command
+provides the same reports for an existing annotation.
 
 Paths below use the default filenames and are relative to the `base_dir` you
 set in the run configuration.
@@ -118,10 +121,19 @@ manifest. Read merge scores and custom diagnostics from the companion TSV report
 Tissue expression remains in the separate
 gene expression tables.
 
-Rebuilt gene IDs use an `OREV` prefix. Input transcript identifiers are prefixed
-by source. A rebuilt gene's archived `merged_sources` lists contributing annotation sources.
-A mixed-source locus indicates grouped models from both inputs, not necessarily
-an exact match between their transcripts.
+Rebuilt gene IDs use an `OREV` prefix. Input transcript IDs carry a source prefix.
+Column 2 of each `mRNA` or `transcript` row lists the sources that contributed to
+that transcript. A single source keeps its label. Multiple sources appear once
+each, in alphabetical order, separated by commas. Each `gene` row combines the
+sources of all its retained transcripts. The archived `merged_sources` field
+contains that gene's source list.
+
+UTR rows use `Evidence` when the evidence annotation supplies them or a compatible
+RNA transcript supplies or confirms their boundaries. Without UTR evidence, an
+existing UTR keeps the predictor's label. For example, a BRAKER transcript with
+RNA-derived UTRs has `BRAKER` on the CDS, `Evidence` on the UTRs and
+`BRAKER,Evidence` on the transcript. A second transcript from BRAKER alone
+keeps `BRAKER` even though the gene lists both sources.
 
 Use a final transcript's `provenance_id` to join it to the provenance TSV. Each
 final transcript has an origin row and may have additional RNA, protein, or

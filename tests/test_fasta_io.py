@@ -154,20 +154,6 @@ class TestLoadTranscriptsGFF:
         assert "tx1" in transcripts
         assert "tx2" in transcripts
 
-    def test_transcript_and_mrna(self):
-        """Test that both 'transcript' and 'mRNA' feature types work."""
-        from oriongeno.evidence_tools.fasta_io import load_transcripts_gff
-
-        lines = [
-            "chr1\t.\ttranscript\t100\t200\t.\t+\t.\tID=tx1",
-            "chr1\t.\texon\t100\t200\t.\t+\t.\tID=tx1.exon1",
-            "chr1\t.\tmRNA\t300\t400\t.\t+\t.\tID=tx2",
-            "chr1\t.\texon\t300\t400\t.\t+\t.\tID=tx2.exon1",
-        ]
-        transcripts = load_transcripts_gff(lines)
-
-        assert len(transcripts) == 2
-
     def test_skip_malformed_lines(self):
         """Test that lines with fewer than 9 columns are skipped."""
         from oriongeno.evidence_tools.fasta_io import load_transcripts_gff
@@ -214,20 +200,26 @@ if __name__ == "__main__":
 class TestLoadTranscriptsGFFReturnHeaders:
     """Test load_transcripts_gff with return_headers=True."""
 
-    def test_return_headers_simple(self):
+    @pytest.mark.parametrize("feature_type,positions", [
+        ("transcript", [(100, 200)]),
+        ("mRNA", [(100, 200), (300, 500)]),
+        ("gene", [(100, 200), (300, 500)]),
+    ])
+    def test_return_headers(self, feature_type, positions):
         """Test returning both headers and exons."""
         from oriongeno.evidence_tools.fasta_io import load_transcripts_gff
 
+        tid = "gene1" if feature_type == "gene" else "tx1"
         lines = [
-            "chr1\t.\ttranscript\t100\t200\t.\t+\t.\tID=tx1",
-            "chr1\t.\texon\t100\t200\t.\t+\t.\tID=tx1.exon1",
+            f"chr1\t.\t{feature_type}\t100\t{positions[-1][1]}\t.\t+\t.\tID={tid}",
+            *(f"chr1\t.\texon\t{start}\t{end}\t.\t+\t.\tID={tid}.exon{number}"
+              for number, (start, end) in enumerate(positions, 1)),
         ]
-        headers, exons = load_transcripts_gff(lines, return_headers=True)
+        options = {"feature_types": ("gene",)} if feature_type == "gene" else {}
+        headers, exons = load_transcripts_gff(lines, return_headers=True, **options)
 
-        assert "tx1" in headers
-        assert "tx1" in exons
-        assert len(exons["tx1"]) == 1
-        assert headers["tx1"].startswith("chr1")
+        assert headers == {tid: lines[0]}
+        assert exons == {tid: lines[1:]}
 
     def test_return_headers_multiple(self):
         """Test return_headers with multiple transcripts."""
@@ -320,48 +312,6 @@ class TestLoadTranscriptsGFFFeatureTypes:
 
         assert "gene1" in transcripts
         assert "tx1" in transcripts
-
-
-class TestLoadTranscriptsGFFRealUsage:
-    """Test actual usage patterns from score_transcripts_with_hmms and fix_palign_splice_sites."""
-
-    def test_score_transcripts_with_hmms_pattern(self):
-        """Test the usage pattern from score_transcripts_with_hmms.py:242."""
-        from oriongeno.evidence_tools.fasta_io import load_transcripts_gff
-
-        transcript_lines = [
-            "chr1\t.\tmRNA\t100\t500\t.\t+\t.\tID=tx1",
-            "chr1\t.\texon\t100\t200\t.\t+\t.\tID=tx1.exon1",
-            "chr1\t.\texon\t300\t500\t.\t+\t.\tID=tx1.exon2",
-        ]
-
-        # This is the exact pattern used in the file
-        _transcript, transcript_gff = load_transcripts_gff(
-            transcript_lines, return_headers=True
-        )
-
-        assert "tx1" in _transcript
-        assert "tx1" in transcript_gff
-        assert len(transcript_gff["tx1"]) == 2
-
-    def test_fix_palign_splice_sites_pattern(self):
-        """Test the usage pattern from fix_palign_splice_sites.py:182."""
-        from oriongeno.evidence_tools.fasta_io import load_transcripts_gff
-
-        palign_gff_lines = [
-            "chr1\t.\tgene\t100\t500\t.\t+\t.\tID=gene1",
-            "chr1\t.\texon\t100\t200\t.\t+\t.\tID=gene1.exon1",
-            "chr1\t.\texon\t300\t500\t.\t+\t.\tID=gene1.exon2",
-        ]
-
-        # This is the exact pattern used in the file (with gene feature type)
-        transcript, transcript_gff = load_transcripts_gff(
-            palign_gff_lines, return_headers=True, feature_types=("gene",)
-        )
-
-        assert "gene1" in transcript
-        assert "gene1" in transcript_gff
-        assert len(transcript_gff["gene1"]) == 2
 
 
 class TestRealFunctionCalls:

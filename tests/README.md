@@ -20,7 +20,7 @@ failed-update preservation, provenance checks and loading trained models through
 the existing merge API. With Snakemake it also checks the real training feature
 DAG; with DIAMOND/gffread it generates real features, fits both model types and
 merges annotations. These integration checks run in the existing CPU workflow CI.
-With the full Linux evidence toolchain it also runs both project CLI commands
+With the full Linux evidence toolchain it also runs the default-mode training CLI
 on bundled real RNA/protein evidence plus controlled labeled loci.
 
 `test_full_candidate_processing.py` covers opt-in candidate coding QC/repair,

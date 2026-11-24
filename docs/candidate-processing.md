@@ -2,9 +2,11 @@
 
 External gene predictions can optionally use the same coding QC, evidence-guided
 CDS repair, evidence features, Linear/Nonlinear selection and RNA UTR decoration
-as OrionGeno predictions. Their original source labels remain in the decision
-table, transcript/CDS source column and provenance. Rebuilt gene rows retain
-the workflow's `OREV` identifiers and report their contributing sources.
+as OrionGeno predictions. The decision and provenance tables retain the original
+source labels. In the GFF, each transcript lists its own contributing sources
+in column 2. Each rebuilt `OREV` gene lists the sources of all its retained
+transcripts. See [annotation provenance](outputs.md#read-annotation-provenance)
+for examples.
 
 ## Enable the option
 

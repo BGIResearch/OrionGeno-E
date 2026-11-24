@@ -1,11 +1,58 @@
-# Tissue expression annotation on an existing gene catalog
+# Tissue expression in the annotation workflow
 
-`python -m oriongeno tissue-annotate` quantifies an existing final GFF3/GTF,
-preserves its gene IDs, and reports gene expression by sampled tissue. It is a
-standalone CPU command: it does not rerun OrionGeno prediction, annotation merging,
-or structural transcript discovery, and it does not modify the input annotation.
+Tissue expression analysis is part of the annotation workflow. Add tissue names
+to the RNA evidence list and run the normal Snakemake command. After annotation
+merging, the workflow reuses the RNA alignments to quantify the final gene models
+and reports expression by tissue in tables linked by the final gene IDs.
 
-## Input and pairing
+## Use tissue labels in the RNA evidence list
+
+The annotation workflow accepts a tissue name after the read type:
+
+```text
+/data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
+/data/liver_R1.fastq.gz /data/liver_R2.fastq.gz fastq liver
+/data/heart.fastq.gz fastq heart
+```
+
+Set `external_evidence.rnaseq_list` to this list in your local configuration,
+along with the genome, checkpoint, and other evidence paths. From the repository
+root, run:
+
+```bash
+snakemake -s workflow/Snakefile \
+  --configfile workflow/config/evidence_merge.local.yaml --cores 8
+```
+
+The default target automatically quantifies the final merged annotation and
+writes the tables below to `<merged-output>.tissue/`. With the default output
+path, this is `results/oriongeno_evidence.merged.gff.tissue/` under `base_dir`.
+Existing sorted BAMs are reused; each labelled library receives fixed-reference
+StringTie quantification. No extra switch, command, or user-prepared sample sheet
+is needed. The workflow generates its own `<annotation>.tissue.samples.tsv`.
+The standalone evidence CLI also runs this stage for labelled RNA inputs,
+writing reports to `<evidence-output>.tissue/`.
+
+Rows without a tissue label participate in annotation construction only. Each
+labelled row is one library, with IDs such as `tissue1` retained across label
+changes. Multiple rows may share a tissue name, but may not reuse the same input
+file. Expression tables use the final annotation's gene IDs; `brain` identifies
+the input tissue and does not imply every predicted gene is brain-expressed.
+A single sampled tissue supports expression levels and detection labels; Tau
+and tissue enrichment require comparisons with other tissues.
+
+`isoseq`, `bam_isoseq`, and the long-read part of `mix`/`bam_mix` may include
+collapsed transcripts. Their inline tissue labels therefore provide structural
+support only. For expression from uncollapsed long reads, use the standalone
+sample sheet with explicit `data_type=long`, described below.
+
+## Reuse an existing annotation (optional)
+
+For an already completed GFF3/GTF, `python -m oriongeno tissue-annotate` provides
+the same reports as a standalone CPU command. It preserves gene IDs and does not
+modify the input annotation. Supply a separate sample sheet for this use case.
+
+### Input and pairing
 
 Supply the matching uncompressed genome FASTA, final annotation with explicit
 exon records, and a tab-separated sheet. Relative sample paths resolve from the
@@ -45,7 +92,7 @@ infer biological replication from names, run IDs or BioSample accessions. Withou
 `library_id`, each pair/file is one library; lane names are not automatically
 collapsed. Commas in input paths are rejected because HISAT2 uses them as separators.
 
-## Run
+### Run
 
 The annotation runtime already supplies `samtools`, `stringtie`, `hisat2`,
 `hisat2-build`, and `minimap2`. Only tools needed by the supplied data are required:
@@ -79,7 +126,7 @@ write each output directory at a time. Changing expression thresholds reuses
 the expensive stages. Results are staged before publication; the manifest is
 published last and its output hashes identify a complete result set.
 
-## Long reads
+### Long reads
 
 Use the same sheet, adding `data_type` where needed:
 

@@ -424,7 +424,7 @@ MERGE_GENOME_ARG = (
 
 rule all:
     input:
-        ALL_OUTPUTS,
+        lambda wildcards: ALL_OUTPUTS,
         BENCHMARK_SUMMARY,
 
 
@@ -452,7 +452,7 @@ rule workflow_environment_report:
 
 rule workflow_benchmark_summary:
     input:
-        ALL_OUTPUTS,
+        lambda wildcards: ALL_OUTPUTS,
     output:
         summary=BENCHMARK_SUMMARY,
     params:
@@ -733,3 +733,4 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY:
             """
 
 include: "rules/merge_features.smk"
+include: "rules/tissue_annotation.smk"

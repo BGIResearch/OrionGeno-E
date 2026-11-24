@@ -53,19 +53,25 @@ def _source_stats_template(source: SourceAnnotation) -> dict[str, object]:
     }
 
 
+def _contributing_sources(source: SourceAnnotation, overrides: dict[str, str]) -> set[str]:
+    return {source.label, *overrides.values()}
+
+
 def _write_rewritten_record(
     *,
     record: AnnotationRecord,
     source: SourceAnnotation,
+    source_overrides: dict[str, str],
     output_handle: TextIO,
     stats: dict[str, object],
     merged_gene_id: str = "",
     extra_attributes: dict[str, str] | None = None,
-    source_label_override: str = "",
 ) -> None:
     fields = list(record.fields)
-    rendered_source_label = source_label_override or source.label
-    fields[1] = rendered_source_label
+    if source_overrides and fields[2] in TRANSCRIPT_FEATURES:
+        fields[1] = ",".join(sorted(_contributing_sources(source, source_overrides)))
+    else:
+        fields[1] = source_overrides.get(fields[2], source.label)
 
     attribute_overrides: dict[str, str] = {}
     add_missing_attributes: set[str] = set()
@@ -81,7 +87,7 @@ def _write_rewritten_record(
     fields[8] = rewrite_attributes(
         fields[8],
         id_prefix=source.id_prefix,
-        source_label=rendered_source_label,
+        source_label=fields[1],
         attribute_overrides=attribute_overrides,
         add_missing_attributes=add_missing_attributes,
         rename_attributes=STALE_GENE_ATTRIBUTE_RENAMES if merged_gene_id else None,
@@ -93,14 +99,14 @@ def _write_rewritten_record(
 def _generated_gene_attributes(
     *,
     gene_id: str,
-    source_labels: list[str],
+    gene_source: str,
     transcript_count: int,
     gene_biotype: str,
 ) -> str:
     tokens = [
         AttributeToken("ID", gene_id, "="),
-        AttributeToken(SOURCE_ATTRIBUTE_KEY, MERGED_SOURCE_LABEL, "="),
-        AttributeToken("merged_sources", ",".join(source_labels), "="),
+        AttributeToken(SOURCE_ATTRIBUTE_KEY, gene_source, "="),
+        AttributeToken("merged_sources", gene_source, "="),
         AttributeToken("transcript_count", str(transcript_count), "="),
         AttributeToken("gene_biotype", gene_biotype, "="),
     ]
@@ -147,11 +153,16 @@ def write_clustered_annotation_records(
     for cluster_number, (cluster_span, cluster_refs) in enumerate(clusters, start=1):
         seq_name, strand, start, end = cluster_span
         gene_id = f"{MERGED_GENE_PREFIX}{cluster_number:06d}"
-        source_labels = sorted({ref.source.label for ref in cluster_refs})
+        source_labels = set()
+        for ref in cluster_refs:
+            key = (ref.source.key, ref.transcript.transcript_id)
+            overrides = source_overrides_by_transcript.get(key, {})
+            source_labels.update(_contributing_sources(ref.source, overrides))
+        gene_source = ",".join(sorted(source_labels))
         gene_biotype = cluster_gene_biotype(cluster_refs)
         gene_fields = [
             seq_name,
-            MERGED_SOURCE_LABEL,
+            gene_source,
             "gene",
             str(start),
             str(end),
@@ -160,7 +171,7 @@ def write_clustered_annotation_records(
             ".",
             _generated_gene_attributes(
                 gene_id=gene_id,
-                source_labels=source_labels,
+                gene_source=gene_source,
                 transcript_count=len(cluster_refs),
                 gene_biotype=gene_biotype,
             ),
@@ -183,9 +194,9 @@ def write_clustered_annotation_records(
                 record_indices.sort(key=lambda index: (
                     ref.source.annotation.records[index].fields[2] not in TRANSCRIPT_FEATURES, index
                 ))
-            extra_attributes = dict(provenance_by_transcript.get(
-                (ref.source.key, ref.transcript.transcript_id), {},
-            ))
+            key = (ref.source.key, ref.transcript.transcript_id)
+            source_overrides = source_overrides_by_transcript.get(key, {})
+            extra_attributes = dict(provenance_by_transcript.get(key, {}))
             transcript_biotype = resolved_transcript_biotype(ref)
             extra_attributes.update(gene_biotype=gene_biotype, transcript_biotype=transcript_biotype)
             if "pseudogene" in transcript_biotype.lower():
@@ -201,6 +212,7 @@ def write_clustered_annotation_records(
                 )
                 _write_rewritten_record(
                     record=record, source=ref.source, output_handle=output_handle, stats=stats,
+                    source_overrides=source_overrides,
                     merged_gene_id=gene_id, extra_attributes=extra_attributes,
                 )
             for record_index in record_indices:
@@ -214,10 +226,7 @@ def write_clustered_annotation_records(
                     stats=stats,
                     merged_gene_id=gene_id,
                     extra_attributes=extra_attributes,
-                    source_label_override=source_overrides_by_transcript.get(
-                        (ref.source.key, ref.transcript.transcript_id),
-                        {},
-                    ).get(record.fields[2], ""),
+                    source_overrides=source_overrides,
                 )
                 written_indices[ref.source.key].add(record_index)
 
@@ -229,18 +238,14 @@ def write_clustered_annotation_records(
                 continue
             if record.fields[2] == "gene":
                 continue
+            key = (source.key, record.transcript_id)
             _write_rewritten_record(
                 record=record,
                 source=source,
                 output_handle=output_handle,
                 stats=stats,
-                extra_attributes=provenance_by_transcript.get(
-                    (source.key, record.transcript_id),
-                ),
-                source_label_override=source_overrides_by_transcript.get(
-                    (source.key, record.transcript_id),
-                    {},
-                ).get(record.fields[2], ""),
+                extra_attributes=provenance_by_transcript.get(key),
+                source_overrides=source_overrides_by_transcript.get(key, {}),
             )
             unclustered_records += 1
 

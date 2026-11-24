@@ -132,6 +132,8 @@ external_evidence:
   # The evidence workflow requires at least one of rnaseq_list or est.
   # RNA-seq list format:
   #   /path/read_1.fq.gz /path/read_2.fq.gz fastq
+  # Add an optional tissue label after the type to quantify final gene models:
+  #   /path/read_1.fq.gz /path/read_2.fq.gz fastq brain
   #   /path/aligned.bam bam
   #   /path/isoseq.fasta isoseq
   rnaseq_list: data/rnaseq.list

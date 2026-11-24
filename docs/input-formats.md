@@ -23,7 +23,8 @@ Avoid whitespace in manifest paths.
 
 ## RNA manifest modes
 
-The tag is the final field. Replace filenames with absolute paths.
+The type tag follows the input paths. Add an optional tissue label after the tag.
+Replace filenames with absolute paths.
 
 | Input type | Manifest line |
 | --- | --- |
@@ -36,10 +37,24 @@ The tag is the final field. Replace filenames with absolute paths.
 | Paired short reads plus long reads | `read_1.fastq.gz read_2.fastq.gz long.fasta mix` |
 | Short and long alignments | `short.bam long.bam bam_mix` |
 
+For tissue annotation in the same workflow:
+
+```text
+/data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
+/data/liver_R1.fastq.gz /data/liver_R2.fastq.gz fastq liver
+/data/heart.fastq.gz fastq heart
+```
+
+Each row is one library; both mates share its tissue label. Labels are single
+whitespace-delimited fields, so use underscores for multiword names. Unlabelled
+rows still contribute to gene-model construction. Labelled rows also produce
+gene-level tissue expression tables after the final annotation is ready, using
+the existing BAM alignments. See [tissue annotation](tissue-annotation.md).
+
 Provided BAMs undergo `samtools quickcheck` and genome sequence-dictionary checks
 before sorting and StringTie assembly. Unknown contigs or conflicting lengths
-fail validation. Run the [`bam_preflight` target](../workflow/README.md#configure-and-launch)
-to perform these checks before launching annotation. A BAM index is not required. Set
+fail validation. The optional [`bam_preflight` target](../workflow/README.md#configure-and-launch)
+runs these checks separately. A BAM index is not required. Set
 `external_evidence.bam_require_complete_dictionary: true` if every genome contig
 must appear in each BAM header.
 

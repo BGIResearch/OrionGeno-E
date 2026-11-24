@@ -67,7 +67,8 @@ def prepare_assembly(assembly, directory, args):
             if previous.get("evidence_merge", {}).get(key, default) != config["evidence_merge"].get(key, default):
                 raise ValueError(f"Existing feature run has different {key}: {directory}")
     save_json(config_path, config)
-    rna_text = "".join(" ".join([*sample["files"], sample["tag"]]) + "\n"
+    rna_text = "".join(" ".join([*sample["files"], sample["tag"],
+                                *([sample["tissue"]] if sample.get("tissue") else [])]) + "\n"
                        for sample in assembly["rna_samples"])
     rna_path = directory / "rnaseq.list"
     if rna_path.exists() and rna_path.read_text(encoding="utf-8") != rna_text:

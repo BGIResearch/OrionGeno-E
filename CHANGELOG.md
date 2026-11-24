@@ -1,28 +1,44 @@
 # Changelog
 
-## Unreleased
+## v1.0.8
 
-- Read FASTA intervals and generate inference windows on demand; store large
+### GFF output and provenance
+
+- List each transcript's contributing sources in GFF column 2. Rebuilt genes
+  combine the sources of their retained transcripts. Multiple labels are
+  unique, alphabetically sorted and separated by commas.
+- Label UTRs supplied or confirmed by compatible RNA as `Evidence`. Keep
+  existing UTRs and their predictor labels when RNA covers only the CDS.
+- Document how to [include external predictions](README.md#4-add-external-predictions)
+  and [trace their sources](docs/outputs.md#read-annotation-provenance).
+- Keep biological qualifiers and provenance links in compact GFF attributes
+  across all three merge modes. Archive the complete ninth column in a
+  checksummed `.attributes.tsv` file and report merge diagnostics separately.
+
+### Tissue expression
+
+- Accept optional tissue names after RNA-list type tags and automatically
+  quantify final gene models using the existing alignments.
+- Add standalone `tissue-annotate` for fixed-reference gene expression profiles,
+  two-column sample sheets with checked R1/R2 pairing, tissue labels, TPM,
+  log1p Tau and enrichment evidence. Preserve unquantifiable models as NA.
+- Support raw long-read expression as a separate assay and consensus isoforms
+  as structural evidence only, with resumable alignment and quantification.
+- Limit tissue-stage cache invalidation to tools used by each stage and index
+  single-exon long-read support without changing overlap criteria.
+
+### Inference and workflow
+
+- Link the [OrionGeno v1.0.2 weights](docs/model-inputs.md#sequence-prediction-checkpoint)
+  to their species groups and show how to download a single checkpoint.
+- Read FASTA intervals and generate inference windows on demand. Store large
   decoded label arrays and packed scaffold sequences on temporary disk.
 - Budget workflow jobs from available host/container RAM, with configurable
   memory caps and validation of individual job requests before launch.
 - Schedule protein alignment independently of RNA assembly and cache protein
   predictors across RNA/policy updates, with input/tool/code content checks.
-- Limit tissue-stage cache invalidation to tools used by each stage and index
-  single-exon long-read support without changing overlap criteria.
 - Resume decoded prediction windows from dedicated work directories, with atomic
   numeric caches bound to window contents, models, settings, code and runtime.
-
-- Publish compact RefSeq-style attributes for Original/Linear/Nonlinear merged
-  GFFs. Retain biological qualifiers and provenance links; archive every full
-  pre-compaction attribute column in a checksummed `.attributes.tsv` sidecar.
-  Publish merge diagnostics in the accompanying audit tables.
-
-- Add standalone `tissue-annotate` for fixed-reference gene expression profiles,
-  two-column sample sheets with checked R1/R2 pairing, tissue labels, TPM,
-  log1p Tau and enrichment evidence. Preserve unquantifiable models as NA.
-- Support raw long-read expression as a separate assay and consensus isoforms
-  as structural evidence only, with resumable alignment/quantification stages.
 
 ## v1.0.7
 

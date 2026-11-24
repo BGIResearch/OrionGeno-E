@@ -14,6 +14,8 @@ class TestReverseComplement:
         """Test basic DNA sequence."""
         from oriongeno.evidence_tools.sequence_utils import reverse_complement
         assert reverse_complement("ATGC") == "GCAT"
+        assert reverse_complement("CGA") == "TCG"
+        assert reverse_complement("GCT") == "AGC"
 
     def test_lowercase(self):
         """Test lowercase sequence."""
@@ -55,12 +57,14 @@ class TestCompatSubstr:
         from oriongeno.evidence_tools.sequence_utils import compat_substr
         assert compat_substr("ATGCGATCG", 0, 3) == "ATG"
         assert compat_substr("ATGCGATCG", 3, 3) == "CGA"
+        assert compat_substr("ATGCGATCGTACGTAGCT", 3, 3) == "CGA"
 
     def test_negative_start(self):
         """Test with negative start index (from end)."""
         from oriongeno.evidence_tools.sequence_utils import compat_substr
         assert compat_substr("ATGCGATCG", -3, 3) == "TCG"
         assert compat_substr("ATGCGATCG", -6, 3) == "CGA"
+        assert compat_substr("ATGCGATCGTACGTAGCT", -3, 3) == "GCT"
 
     def test_start_beyond_length(self):
         """Test when start is beyond sequence length."""
@@ -90,34 +94,6 @@ class TestCompatSubstr:
         assert compat_substr("", 0, 5) == ""
 
 
-class TestEndToEndSequenceOps:
-    """Test combining sequence operations using shared utilities."""
-
-    def test_reverse_complement_of_substring(self):
-        """Test getting reverse complement of a substring."""
-        from oriongeno.evidence_tools.sequence_utils import reverse_complement, compat_substr
-
-        seq = "ATGCGATCGTACGTAGCT"
-        # Get codon at position 3
-        codon = compat_substr(seq, 3, 3)
-        assert codon == "CGA"
-        # Reverse complement it
-        rc = reverse_complement(codon)
-        assert rc == "TCG"
-
-    def test_last_codon_reverse_complement(self):
-        """Test getting last codon's reverse complement."""
-        from oriongeno.evidence_tools.sequence_utils import reverse_complement, compat_substr
-
-        seq = "ATGCGATCGTACGTAGCT"
-        # Get last 3 bases
-        codon = compat_substr(seq, -3, 3)
-        assert codon == "GCT"
-        # Reverse complement
-        rc = reverse_complement(codon)
-        assert rc == "AGC"
-
-
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
 
@@ -130,6 +106,7 @@ class TestCompatSubstrOptionalLength:
         from oriongeno.evidence_tools.sequence_utils import compat_substr
         assert compat_substr("ABCDEFG", 2) == "CDEFG"
         assert compat_substr("ATGCGATCG", 3) == "CGATCG"
+        assert compat_substr("NNNNNNNNNATGCGATCG", 9) == "ATGCGATCG"
 
     def test_no_length_from_middle(self):
         """Test extracting from middle to end."""
@@ -152,12 +129,3 @@ class TestCompatSubstrOptionalLength:
         """Test extracting from last position to end."""
         from oriongeno.evidence_tools.sequence_utils import compat_substr
         assert compat_substr("ATGC", 3) == "C"
-
-    def test_combine_gene_protein_gff_usage(self):
-        """Test the exact usage pattern from combine_gene_protein_gff.py:737."""
-        from oriongeno.evidence_tools.sequence_utils import compat_substr
-        # Simulating: transcript_5pext = compat_substr(transcript_5pext, cds_start_ext)
-        transcript_5pext = "NNNNNNNNNATGCGATCG"
-        cds_start_ext = 9
-        result = compat_substr(transcript_5pext, cds_start_ext)
-        assert result == "ATGCGATCG"

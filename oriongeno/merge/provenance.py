@@ -20,7 +20,6 @@ from .constants import (
     EVIDENCE_SOURCE_LABEL,
     EXON_FEATURE,
     ORIONGENO_SOURCE_LABEL,
-    TRANSCRIPT_FEATURES,
     UTR_FEATURES,
 )
 from .models import (
@@ -295,6 +294,7 @@ def decision_provenance_attributes(
             "protein_alignment_query_cds_fraction",
             "protein_alignment_record_cds_fraction",
             "protein_alignment_best_evidence_id",
+            "utr_source",
             "rna_utr_updated",
             "rna_utr_source",
             "rna_utr_transcript_id",
@@ -343,7 +343,6 @@ def decision_provenance_attributes(
                 "agreement_type",
                 "contributing_sources",
                 "cds_source",
-                "utr_source",
                 "oriongeno_transcript_id",
                 "evidence_transcript_id",
             ):
@@ -359,14 +358,17 @@ def decision_source_overrides(
 ) -> dict[tuple[str, str], dict[str, str]]:
     overrides: dict[tuple[str, str], dict[str, str]] = {}
     for row in rows:
-        if (
-            row.get("selected") != "true"
-            or row.get("attribution_mode") != "oriongeno_cds_evidence_utr"
-        ):
+        if row.get("selected") != "true":
             continue
         source_key = str(row.get("source_key", ""))
         transcript_id = str(row.get("transcript_id", ""))
         if not source_key or not transcript_id:
+            continue
+        if row.get("attribution_mode") != "oriongeno_cds_evidence_utr":
+            if row.get("utr_source") == EVIDENCE_SOURCE_LABEL:
+                overrides[(source_key, transcript_id)] = dict.fromkeys(
+                    UTR_FEATURES, EVIDENCE_SOURCE_LABEL
+                )
             continue
         # The retained Evidence record supplies the transcript span, attributes,
         # exon chain, and UTR geometry.  Only the strictly matching coding
@@ -375,7 +377,7 @@ def decision_source_overrides(
         feature_overrides.update(
             {
                 feature: EVIDENCE_SOURCE_LABEL
-                for feature in TRANSCRIPT_FEATURES | UTR_FEATURES | {EXON_FEATURE}
+                for feature in UTR_FEATURES | {EXON_FEATURE}
             }
         )
         overrides[(source_key, transcript_id)] = feature_overrides

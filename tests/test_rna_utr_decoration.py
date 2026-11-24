@@ -74,9 +74,55 @@ def test_rna_utr_changes_only_compatible_selected_models(
         utr = [
             r.fields for r in parsed.records if r.fields[2] in {"five_prime_UTR", "three_prime_UTR"}
         ]
+        assert {f[1] for f in utr} == {"Evidence"}
+        assert row["utr_source"] == "Evidence"
+        assert row["rna_utr_source"] == "RNA"
+        assert {r.fields[1] for r in parsed.records if r.fields[2] == "gene"} == {"Evidence,OrionGeno"}
+        assert {r.fields[1] for r in parsed.records if r.fields[2] == "mRNA"} == {"Evidence,OrionGeno"}
+        assert {r.fields[1] for r in parsed.records if r.fields[2] in {"exon", "CDS"}} == {"OrionGeno"}
         left = [f for f in utr if int(f[4]) < 10]
         assert all(f[2] == ("five_prime_UTR" if strand == "+" else "three_prime_UTR") for f in left)
         assert result.transcript_span[2:] == (1, 45)
+
+
+@pytest.mark.parametrize("donor,expected", [
+    (None, "OrionGeno"),
+    ((10, 21), "OrionGeno"),
+    ((1, 30), "Evidence"),
+])
+def test_existing_utrs_prefer_matching_rna_and_survive_cds_only_donors(
+    tmp_path, learned_merge, donor, expected,
+):
+    raw = tmp_path / "raw.gff"
+    raw.write_text(
+        model("t", [(1, 30)], [(10, 21, "0")])
+        + "c\tO\tfive_prime_UTR\t1\t9\t.\t+\t.\tParent=t\n"
+        + "c\tO\tthree_prime_UTR\t22\t30\t.\t+\t.\tParent=t\n"
+    )
+    genome = tmp_path / "genome.fa"
+    genome.write_text(">c\n" + "N" * 9 + "ATGAAAAAATAA" + "N" * 9 + "\n")
+    empty = tmp_path / "empty.gff"
+    empty.write_text("##gff-version 3\n")
+    rna = tmp_path / "rna.gff"
+    rna.write_text(model("r", [donor]) if donor else "##gff-version 3\n")
+    out = tmp_path / "out.gff"
+    learned_merge(MergeRequest(
+        MergeInputs(raw, empty, coding_qc_genome_path=genome,
+                    rna_transcripts=[AnnotationInputSpec(rna, "RNA")]),
+        MergeOutputs(out),
+        MergePolicy(decision_min_score=0, oriongeno_coding_qc=OrionGenoCodingQc(
+            enabled=True, min_cds_nt=3, repair_with_evidence=False)),
+    ))
+    fields = [record.fields for record in read_annotation(out).records]
+    assert [(f[1], f[3], f[4]) for f in fields if f[2].endswith("UTR")] == [
+        (expected, "1", "9"), (expected, "22", "30"),
+    ]
+    label = "Evidence,OrionGeno" if expected == "Evidence" else "OrionGeno"
+    assert [f[1] for f in fields if f[2] in {"gene", "mRNA"}] == [label, label]
+    with open(f"{out}.decision.tsv", encoding="utf-8", newline="") as handle:
+        decision = next(csv.DictReader(handle, delimiter="\t"))
+    assert decision["rna_utr_transcript_id"] == ("r" if expected == "Evidence" else "")
+    assert decision["rna_utr_updated"] != "true"
 
 
 def test_single_exon_uses_one_abundant_rna_and_does_not_promote_rejected(tmp_path, learned_merge):

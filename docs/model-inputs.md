@@ -2,15 +2,40 @@
 
 ## Sequence prediction checkpoint
 
-Provide an OrionGeno checkpoint directory through `--checkpoint` or the workflow's
-`checkpoint` setting. It must contain the configuration and weights loadable by
-the packaged OrionGeno model class through `from_pretrained`. An arbitrary DNA
-language-model checkpoint is not interchangeable with it.
+OrionGeno-E **v1.0.8** uses the [OrionGeno **v1.0.2** sequence prediction weights](https://huggingface.co/BGI-Research/OrionGeno/tree/main/checkpoints/v1.0.2).
+The software and the weights have separate version numbers. Download the
+folder for the species you are annotating using the [quick start](../README.md#2-annotate-a-new-assembly).
 
-Sequence prediction weights are not bundled in this repository. Obtain a compatible checkpoint
-separately before enabling prediction. If you have an OrionGeno annotation,
-disable prediction and provide `oriongeno_gff` as described in the
-[workflow guide](../workflow/README.md).
+| Target group | Folder under `checkpoints/v1.0.2/` |
+| --- | --- |
+| Flowering plants | `Angiosperm` |
+| Green algae in Chlorophyta | `Chlorophyta` |
+| Fungi | `Fungi` |
+| Mammals | `Mammalia` |
+| Birds | `Aves` |
+| Ray-finned fishes | `Actinopterygii` |
+| Other vertebrates | `Other_vertebrata` |
+| Arthropods | `Arthopoda` |
+| Other invertebrates | `Other_invertebrata` |
+| Protozoa | `Protozoa` |
+
+Use the exact spelling and capitalization shown on Hugging Face, including
+`Arthopoda` for arthropods. Set the workflow's top-level `checkpoint` to the
+absolute path of the downloaded folder containing `config.json` and
+`pytorch_model.bin`. For example, if the weights are under `/data/checkpoints`,
+the setting for a flowering plant is
+
+```yaml
+checkpoint: /data/checkpoints/v1.0.2/Angiosperm
+```
+
+Use the same directory for `--checkpoint` when running prediction directly.
+The packaged OrionGeno model loads the configuration and weights together
+through `from_pretrained`.
+
+The bundled CPU example skips sequence prediction. If you already have an
+OrionGeno annotation, [disable prediction and set `oriongeno_gff`](../workflow/README.md#reuse-annotations)
+to skip the checkpoint download.
 
 ## Optional species conditioning
 

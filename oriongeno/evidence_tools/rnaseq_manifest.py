@@ -40,6 +40,7 @@ class EvidenceSample:
     stringtie_mode: str
     requires_hisat2_index: bool
     expected: ExpectedProducts
+    tissue: str = ""
 
 
 def _expected_products(sample_id: str, *, mixed: bool = False) -> ExpectedProducts:
@@ -167,16 +168,23 @@ def parse_rnaseq_records(lines: Iterable[str]) -> list[EvidenceSample]:
     samples: list[EvidenceSample] = []
     next_index = 1
     for line_number, raw_line in enumerate(lines, start=1):
-        line = raw_line.strip()
+        line = raw_line.lstrip("\ufeff").strip()
         if not line or line.startswith("#"):
             continue
-        sample = _sample_from_record(next_index, line.split())
+        fields = line.split()
+        sample = _sample_from_record(next_index, fields)
+        if sample is None and len(fields) >= 3 and fields[-2] in KNOWN_TAGS:
+            if not fields[-1].startswith("#"):
+                sample = _sample_from_record(next_index, fields[:-1])
+                if sample is not None:
+                    sample.tissue = fields[-1]
         if sample is None:
             supported = ", ".join(sorted(KNOWN_TAGS))
             raise RnaseqManifestError(
                 f"Invalid RNA-seq record on line {line_number}: {line!r}. "
                 "Expected one or two FASTQ/FASTA fields, one BAM/long-read field, "
-                f"or a supported explicit tag ({supported}) with the correct number of files."
+                f"or a supported explicit tag ({supported}) with the correct number of files. "
+                "An optional tissue label follows the explicit tag, e.g. reads.fastq.gz fastq brain."
             )
         samples.append(sample)
         next_index += 1

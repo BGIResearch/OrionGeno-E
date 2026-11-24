@@ -15,7 +15,7 @@ Start with the [project quick start](../README.md).
 | Apply full QC and learned selection to external predictions | [Full candidate processing](candidate-processing.md) |
 | Train/update project models for a pangenome | [Project training](project-training.md) |
 | Interpret annotations and tables | [Output reference](outputs.md) |
-| Add tissue TPM, Tau and enrichment labels | [Tissue expression annotation](tissue-annotation.md) |
+| Include RNA tissue labels and interpret expression reports | [Tissue expression annotation](tissue-annotation.md) |
 | Configure and audit pseudogene candidates | [Pseudogene candidates](pseudogene-candidates.md) |
 | Assess an annotation | [Annotation assessment](assessment.md) |
 | View benchmark results | [Benchmark](benchmark.md) |

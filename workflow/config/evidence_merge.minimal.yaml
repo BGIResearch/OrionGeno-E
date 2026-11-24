@@ -16,6 +16,7 @@ validate_input_files: true
 genome: /absolute/path/to/genome.fna
 checkpoint: /absolute/path/to/oriongeno_checkpoint
 external_evidence:
+  # Optional tissue name after each RNA type tag, e.g. reads.fastq.gz fastq brain.
   rnaseq_list: /absolute/path/to/oriongeno_evidence_rnaseq.list
   proteins: /absolute/path/to/related_species_proteins.faa
   # For SwissProt fallback use proteins: "". Set swissprot to use a local copy.

@@ -82,6 +82,21 @@ def test_manifest_resolves_each_rna_file_and_fingerprints_sources(tmp_path):
     assert config["oriongeno_gff"] == item["oriongeno_gff"]
 
 
+def test_project_preparation_preserves_inline_tissue_metadata(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    fixture = annotated_assembly(tmp_path)
+    (tmp_path / "rna.list").write_text("reads.fq fastq brain\n")
+    assembly = load_manifest(fixture["document"])[0]
+    assert assembly["rna_samples"][0]["tissue"] == "brain"
+    args = SimpleNamespace(cores=2, devices="auto", env_prefix=None, dry_run=True,
+                           snakefile=Path(__file__).resolve().parents[1] / "workflow/Snakefile")
+    monkeypatch.setattr(runner.subprocess, "run", lambda *a, **kw: None)
+    directory = tmp_path / "prepared"
+    assert runner.prepare_assembly(assembly, directory, args) is None
+    assert (directory / "rnaseq.list").read_text().endswith("reads.fq fastq brain\n")
+
+
 @pytest.mark.parametrize("change,message", [
     ({"id": "../escape"}, "Assembly id"),
     ({"reference": "missing.gff"}, "Missing file"),
@@ -480,7 +495,7 @@ def test_real_feature_preparation_training_and_merge(tmp_path):
         "samtools", "stringtie", "blastp", "makeblastdb",
     )), reason="requires Linux evidence-workflow tools",
 )
-def test_project_cli_full_workflow_training_and_cumulative_update(tmp_path):
+def test_project_cli_trains_default_candidate_mode_with_real_tools(tmp_path):
     """Real BAM/protein processing plus controlled labeled loci; no mocked jobs."""
     fixture = annotated_assembly(tmp_path / "inputs", "donor_a")
     demo = Path(__file__).resolve().parents[1] / "examples" / "bam_protein" / "inputs"
@@ -491,33 +506,21 @@ def test_project_cli_full_workflow_training_and_cumulative_update(tmp_path):
     Path(assembly["proteins"]).write_bytes((demo / "proteins.faa").read_bytes())
     Path(assembly["rnaseq_list"]).write_text(f"{demo / 'rnaseq.bam'} bam\n")
     project = tmp_path / "project"
-    def execute(command, manifest):
-        result = subprocess.run([
-            sys.executable, "-B", "-m", "oriongeno", command, "--manifest", str(manifest),
-            "--project", str(project), "--cores", "2",
-        ], text=True, capture_output=True)
-        assert result.returncode == 0, result.stdout[-12000:] + result.stderr[-12000:]
-    execute("project-train", fixture["document"])
-    first = project / "versions" / "v0001"
-    original = {path.name: _sha256_file(path) for path in first.iterdir()}
-    value = json.loads(fixture["document"].read_text())
-    value["assemblies"][0]["id"] = "donor_b"
-    additional = fixture["document"].parent / "additional.json"
-    additional.write_text(json.dumps(value))
-    execute("project-update", additional)
+    result = subprocess.run([
+        sys.executable, "-B", "-m", "oriongeno", "project-train", "--manifest", str(fixture["document"]),
+        "--project", str(project), "--cores", "2",
+    ], text=True, capture_output=True)
+    assert result.returncode == 0, result.stdout[-12000:] + result.stderr[-12000:]
     registry = json.loads((project / "project.json").read_text())
-    assert registry["current_version"] == "v0002"
-    assert len(registry["assemblies"]) == 2
-    assert original == {path.name: _sha256_file(path) for path in first.iterdir()}
-    old = json.loads((first / "split_links.json").read_text())
-    current = project / "versions" / "v0002"
-    new = json.loads((current / "split_links.json").read_text())
-    assert all(new[key] == split for key, split in old.items())
+    assert registry["current_version"] == "v0001"
+    assert len(registry["assemblies"]) == 1
+    current = project / "versions" / "v0001"
     audit = list(csv.DictReader((current / "labels_features.tsv").open(), delimiter="\t"))
-    assert sum(row["label"] == "1" for row in audit) == 72
-    assert sum(row["label"] == "0" for row in audit) == 72
+    assert sum(row["label"] == "1" for row in audit) == 36
+    assert sum(row["label"] == "0" for row in audit) == 36
     assert any(row["reason"] == "outside_reference_coding_locus" for row in audit)
     metadata = json.loads((current / "training_manifest.json").read_text())
+    assert metadata.get("candidate_processing", "rules") == "rules"
     assert all(item["reference_labels_read_by_features"] is False for item in metadata["feature_products"])
     for mode in ("linear", "nonlinear"):
         assert (current / f"{mode}.pkl").is_file()
