@@ -42,6 +42,9 @@ JUNCTION_STATS_COLUMNS = [
     "plus_strand_alignment_count",
     "minus_strand_alignment_count",
     "unknown_strand_alignment_count",
+    "qualified_plus_reads",
+    "qualified_minus_reads",
+    "long_chain_counts",
 ]
 
 
@@ -57,6 +60,9 @@ class JunctionAccumulator:
     plus_strand_alignment_count: int = 0
     minus_strand_alignment_count: int = 0
     unknown_strand_alignment_count: int = 0
+    qualified_plus_reads: int = 0
+    qualified_minus_reads: int = 0
+    long_chains: dict | None = None
 
     def add(self, *, mapq: int, unique_mapping: bool, high_mapq: bool, anchor: int, strand: str) -> None:
         self.alignment_count += 1
@@ -88,6 +94,8 @@ class JunctionReadObservation:
     plus_strand_alignment_count: int
     minus_strand_alignment_count: int
     unknown_strand_alignment_count: int
+    qualified_plus_reads: int | None = None
+    qualified_minus_reads: int | None = None
 
 
 def _cigar_operations(cigar: str) -> list[tuple[int, str]]:
@@ -127,6 +135,47 @@ def _junctions_from_alignment(
     return junctions
 
 
+def _count_representative_evidence(junctions, path, operations, fields, flag, mapq, long_read):
+    """Count strand-specific junctions and complete paths in the existing SAM pass."""
+    if mapq < 20 or flag & (FILTER_SECONDARY | FILTER_SUPPLEMENTARY | FILTER_DUPLICATE):
+        return
+    if _tag_value(fields, "SA:") is not None:
+        return
+    strand = _tag_value(fields, "XS:A:") or _tag_value(fields, "XS:Z:")
+    if long_read:
+        ts = _tag_value(fields, "ts:A:") or _tag_value(fields, "ts:Z:")
+        if ts in ("+", "-"):
+            strand = "-" if (ts == "-") ^ bool(flag & 16) else "+"
+    if strand not in ("+", "-"):
+        return
+    anchors = [0]
+    clipped = aligned = 0
+    for n, op in operations:
+        if op == "N":
+            anchors.append(0)
+        elif op in ANCHOR_OPS:
+            anchors[-1] += n
+            aligned += n
+        elif op == "I":
+            aligned += n
+        elif op in ("S", "H"):
+            clipped += n
+    for i, (seq, start, end, _) in enumerate(path):
+        if min(anchors[i], anchors[i + 1]) < 8:
+            continue
+        obs = junctions[seq, start, end]
+        if strand == "+":
+            obs.qualified_plus_reads += 1
+        else:
+            obs.qualified_minus_reads += 1
+    if long_read and min(anchors) >= 8 and 9 * clipped <= aligned:
+        # Store each complete chain once, on its first genomic junction.
+        first = junctions[path[0][:3]]
+        if first.long_chains is None:
+            first.long_chains = defaultdict(int)
+        first.long_chains[strand, tuple(j[1:3] for j in path[1:])] += 1
+
+
 def collect_junction_stats(
     sam_lines: Iterable[str],
     *,
@@ -135,6 +184,7 @@ def collect_junction_stats(
     exclude_duplicates: bool = JUNCTION_READ_DEFAULTS["exclude_duplicates"],
     include_secondary: bool = JUNCTION_READ_DEFAULTS["include_secondary"],
     include_supplementary: bool = JUNCTION_READ_DEFAULTS["include_supplementary"],
+    long_read: bool = False,
 ) -> tuple[dict[tuple[str, int, int], JunctionAccumulator], dict[str, int]]:
     junctions: dict[tuple[str, int, int], JunctionAccumulator] = defaultdict(JunctionAccumulator)
     counters: dict[str, int] = defaultdict(int)
@@ -177,10 +227,12 @@ def collect_junction_stats(
             nh = None
         unique_mapping = nh == 1 if nh is not None else mapq >= unique_mapq_threshold
         strand = _tag_value(fields, "XS:A:") or "."
-        alignment_junctions = set(_junctions_from_alignment(fields[2], position, operations))
+        path = _junctions_from_alignment(fields[2], position, operations)
+        alignment_junctions = set(path)
         if not alignment_junctions:
             continue
         counters["accepted_spliced_alignments"] += 1
+        _count_representative_evidence(junctions, path, operations, fields, flag, mapq, long_read)
         counters["junction_observations"] += len(alignment_junctions)
         for seq_name, start, end, anchor in alignment_junctions:
             junctions[(seq_name, start, end)].add(
@@ -229,12 +281,19 @@ def write_junction_stats(
                     "plus_strand_alignment_count": stats.plus_strand_alignment_count,
                     "minus_strand_alignment_count": stats.minus_strand_alignment_count,
                     "unknown_strand_alignment_count": stats.unknown_strand_alignment_count,
+                    "qualified_plus_reads": stats.qualified_plus_reads,
+                    "qualified_minus_reads": stats.qualified_minus_reads,
+                    "long_chain_counts": json.dumps([
+                        [strand, tail, count] for (strand, tail), count in sorted(stats.long_chains.items())
+                    ], separators=(",", ":")) if stats.long_chains else "",
                 }
             )
 
 
 def load_junction_read_stats(
     specs: Iterable[tuple[str, str | os.PathLike[str]]],
+    *,
+    long_chain_reads: dict | None = None,
 ) -> dict[tuple[str, int, int], list[JunctionReadObservation]]:
     index: dict[tuple[str, int, int], list[JunctionReadObservation]] = defaultdict(list)
     required = {
@@ -277,9 +336,23 @@ def load_junction_read_stats(
                     plus_strand_alignment_count=int(row["plus_strand_alignment_count"]),
                     minus_strand_alignment_count=int(row["minus_strand_alignment_count"]),
                     unknown_strand_alignment_count=int(row["unknown_strand_alignment_count"]),
+                    qualified_plus_reads=int(row["qualified_plus_reads"]) if row.get("qualified_plus_reads") else None,
+                    qualified_minus_reads=int(row["qualified_minus_reads"]) if row.get("qualified_minus_reads") else None,
                 )
                 key = (row["seq_name"], int(row["intron_start_1based"]), int(row["intron_end_1based"]))
                 index[key].append(observation)
+                if long_chain_reads is not None and row.get("long_chain_counts") and observation.library_type == "long":
+                    seq, start, end = key
+                    for strand, tail, reads in json.loads(row["long_chain_counts"]):
+                        chain = [(seq, strand, start, end)]
+                        if strand not in ("+", "-") or not isinstance(reads, int) or not 0 < reads <= count:
+                            raise ValueError(f"Invalid long-read support in {path} at {key}")
+                        for a, b in tail:
+                            if not chain[-1][3] < a <= b:
+                                raise ValueError(f"Invalid long-read chain in {path} at {key}")
+                            chain.append((seq, strand, a, b))
+                        signature = tuple(chain)
+                        long_chain_reads[signature] = long_chain_reads.get(signature, 0) + reads
     return dict(index)
 
 
@@ -398,6 +471,7 @@ def main(argv: list[str] | None = None) -> None:
         exclude_duplicates=args.exclude_duplicates,
         include_secondary=args.include_secondary,
         include_supplementary=args.include_supplementary,
+        long_read=args.library_type == "long",
     )
     write_junction_stats(
         args.output,

@@ -1,21 +1,21 @@
 # Pipeline overview
 
-OrionGeno-E combines sequence-derived predictions and external-evidence gene
-models into a merged genome annotation.
+OrionGeno-E combines two kinds of information. A prediction proposes gene
+structures from DNA. RNA and protein evidence help establish which structures
+the data support. The workflow merges them into a GFF you can open in a
+genome browser.
 
 ```text
-Genome FASTA + OrionGeno checkpoint
-    -> sequence prediction -----------------------+
-                                                  |
-Genome FASTA + RNA evidence + protein/CDS evidence  |
-    -> alignment and transcript assembly           |
-    -> coding-sequence construction and checks     |
-    -> external-evidence annotation ---------------+
-                                                  |
-    optional prediction QC -> annotation merge <--+
-                                  |
-                merged annotation + provenance + run manifest
+Genome + checkpoint  →  OrionGeno predictions ─┐
+                                               ├─→ Final GFF + source records
+Genome + RNA + proteins  →  Evidence models ───┘
 ```
+
+Already have one of these annotations? [Reuse it](../workflow/README.md#reuse-annotations).
+When you supply tissue names, the workflow shares the alignments and assemblies,
+then applies [two RNA filters](tissue-annotation.md#transcript-support-by-tissue).
+Each produces a GFF. The primary annotation also supplies gene IDs for the
+expression tables.
 
 ## Sequence prediction
 
@@ -53,8 +53,10 @@ transcripts and sibling isoforms retain their CDS records.
 
 ## Annotation merging
 
-**Original** preserves input structures, applies same-CDS evidence UTR replacement,
-and reconstructs loci. It applies no additional score or coding-QC filtering.
+All three modes keep [one representative per CDS chain](evidence-merge-guide.md#one-transcript-per-cds-chain)
+before rebuilding gene loci. **Original** applies same-CDS evidence UTR
+replacement and chooses among the remaining structures by spliced length
+and ID. It applies no additional score or coding-QC filtering.
 
 **Nonlinear** is the default workflow mode. **Linear** and **Nonlinear** select
 coding-valid, unrepaired OrionGeno CDS candidates absent from the input evidence

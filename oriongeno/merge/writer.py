@@ -30,6 +30,8 @@ from .models import (
     AnnotationRecord,
     SourceAnnotation,
 )
+from .representatives import rna_signature
+from .tissue_support import transcript_tissue_attributes
 
 
 def _increment_feature_count(stats: dict[str, object], feature: str) -> None:
@@ -121,6 +123,7 @@ def write_clustered_annotation_records(
     output_handle: TextIO,
     provenance_by_transcript: dict[tuple[str, str], dict[str, str]] | None = None,
     source_overrides_by_transcript: dict[tuple[str, str], dict[str, str]] | None = None,
+    tissue_support_path=None,
 ) -> tuple[list[dict[str, object]], dict[str, object]]:
     identifiers = {}
     for source in sources:
@@ -135,6 +138,7 @@ def write_clustered_annotation_records(
                 if identifiers.setdefault(identifier, origin) != origin:
                     raise ValueError(f"Output identifier {identifier!r} collision; rename the conflicting input IDs.")
     refs = kept_transcript_refs(sources)
+    tissue = transcript_tissue_attributes(tissue_support_path, refs) if tissue_support_path else {}
     clusters = cluster_transcript_refs(refs)
     provenance_by_transcript = provenance_by_transcript or {}
     source_overrides_by_transcript = source_overrides_by_transcript or {}
@@ -197,6 +201,8 @@ def write_clustered_annotation_records(
             key = (ref.source.key, ref.transcript.transcript_id)
             source_overrides = source_overrides_by_transcript.get(key, {})
             extra_attributes = dict(provenance_by_transcript.get(key, {}))
+            if tissue:
+                extra_attributes.update(tissue.get(rna_signature(ref.transcript), {}))
             transcript_biotype = resolved_transcript_biotype(ref)
             extra_attributes.update(gene_biotype=gene_biotype, transcript_biotype=transcript_biotype)
             if "pseudogene" in transcript_biotype.lower():

@@ -107,6 +107,8 @@ def finalize_artifacts(request: MergeRequest, summary, source_stats, provenance_
         input_entries.append(("annotation", spec.label, spec.path))
     for spec in rna_transcripts:
         input_entries.append(("rna_transcript", spec.label, spec.path))
+    if request.inputs.tissue_support_path:
+        input_entries.append(("tissue_support", "RNA", request.inputs.tissue_support_path))
     for spec in rna_junction_stats:
         input_entries.append(("rna_junction_stats", spec.label, spec.path))
     for spec in protein_alignments:

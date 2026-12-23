@@ -164,13 +164,13 @@ def test_feature_outputs_cannot_overwrite_input(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("snakemake"), reason="requires Snakemake")
-@pytest.mark.parametrize("mode", [None, "Linear", "Nonlinear"])
-def test_snakemake_builds_learned_dag_from_raw_inputs(tmp_path, mode):
+@pytest.mark.parametrize("mode,label", [(None, ""), ("Linear", " brain"), ("Nonlinear", " brain")])
+def test_snakemake_builds_learned_dag_from_raw_inputs(tmp_path, mode, label):
     inputs = fixture_inputs(tmp_path)
     reads = tmp_path / "reads.fq"
     reads.write_text("@r\nATGGCC\n+\nIIIIII\n")
     rna_list = tmp_path / "rna.list"
-    rna_list.write_text(f"{reads} fastq\n")
+    rna_list.write_text(f"{reads} fastq{label}\n")
     checkpoint = tmp_path / "checkpoint"
     checkpoint.mkdir()
     (checkpoint / "config.json").write_text("{}")
@@ -180,6 +180,7 @@ def test_snakemake_builds_learned_dag_from_raw_inputs(tmp_path, mode):
         "validate_input_files": True,
         "genome": inputs["genome"],
         "checkpoint": str(checkpoint),
+        "merged_output": "results/example.gff3",
         "external_evidence": {"rnaseq_list": str(rna_list), "proteins": inputs["proteins"]},
     }
     if mode is not None:
@@ -187,16 +188,28 @@ def test_snakemake_builds_learned_dag_from_raw_inputs(tmp_path, mode):
     path = tmp_path / "config.json"
     path.write_text(json.dumps(config))
     result = subprocess.run(
-        ["snakemake", "-s", "workflow/Snakefile", "--configfile", str(path), "--cores", "1", "-n"],
+        ["snakemake", "-s", "workflow/Snakefile", "--configfile", str(path), "--cores", "1", "-n", "-p"],
         cwd=Path(__file__).resolve().parents[1],
         text=True,
         capture_output=True,
         timeout=90,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "oriongeno_merge_features" in result.stdout
+    plan = result.stdout + result.stderr
+    assert "oriongeno_merge_features" in plan
+    assert ("example.global.gff3" in plan) == bool(label)
+    assert ("global_merge_oriongeno_evidence" in plan) == bool(label)
+    support_args = [line.split("--tissue-support ", 1)[1].split()[0]
+                    for line in plan.splitlines() if "--tissue-support " in line]
+    assert len(support_args) == (2 if label else 0)
+    if label:
+        assert sum("/global/" in path for path in support_args) == 1
+    assert ("merge_features/global/features.tsv" in plan) == bool(label)
+    assert "global_oriongeno_predict" not in plan.split()
+    assert "global_oriongeno_evidence_protein_alignment" not in plan
+    assert "global_oriongeno_evidence_transcript_merge" not in plan
     if mode is None:
-        assert "merge_nonlinear.pkl" in result.stdout
+        assert "merge_nonlinear.pkl" in plan
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Snakemake shell requires bash")

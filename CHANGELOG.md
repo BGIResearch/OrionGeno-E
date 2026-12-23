@@ -1,5 +1,35 @@
 # Changelog
 
+## v1.1.0
+
+- Report supporting tissues and per-tissue library fractions in column 9 of
+  matching transcripts in both GFFs when the RNA list includes tissue labels.
+- Write an additional `.global.gff` annotation when the RNA list includes
+  tissue labels. Both annotations share alignments, per-library assemblies
+  and the initial gffcompare merge.
+- Raise the within-tissue support threshold from 10% to 20%, rounded up
+  to at least one library. The global 10% and maximum TPM ≥ 100 criteria
+  remain unchanged.
+- Keep one coding transcript per exact genomic CDS chain in the final merge.
+  Prefer the best supported complete RNA splice chain. Noncoding transcripts
+  are outside this filter.
+- Preview [public RNA libraries](docs/rna-search.md) and
+  [related protein sets](docs/protein-search.md) before confirming downloads.
+- Follow the [CPU example](README.md#try-the-cpu-example) or the
+  [Chinese quick start](docs/quickstart.zh-CN.md) to run the workflow and
+  [compare tissue support in both GFFs](docs/tissue-annotation.md#try-the-bundled-example).
+- Link the [OrionGeno v1.0.2 weights](docs/model-inputs.md#sequence-prediction-checkpoint)
+  to their species groups and show how to download a single checkpoint.
+
+## v1.0.9
+
+- Use the optional tissue column in the RNA list to count library support
+  within each tissue during transcript merging. A transcript passes if at
+  least 10% of libraries in any one labelled tissue support it.
+- Keep the global 10% rule and the maximum TPM threshold of 100. Unlabelled
+  libraries contribute to the global count. Transcript IDs retain the
+  total support count and maximum TPM across all libraries.
+
 ## v1.0.8
 
 ### GFF output and provenance

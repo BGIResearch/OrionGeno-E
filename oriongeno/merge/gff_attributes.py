@@ -10,6 +10,7 @@ from .constants import TRANSCRIPT_FEATURES
 
 
 ATTRIBUTE_PROFILE = "refseq-style-v1"
+TISSUE_ATTRIBUTES = {"tissue", "tissue_support"}
 # RefSeq/INSDC biological qualifiers plus GFF3 relationships; no fabricated accessions.
 BIOLOGICAL_ATTRIBUTES = set("""
 ID Parent Name Alias Note Dbxref Ontology_term Target Gap Derives_from Is_circular
@@ -43,11 +44,13 @@ def compact_attributes(feature, attributes):
         original = lookup["ID"]
         tokens.append(AttributeToken("Name", original.value, original.separator))
     # Biosource qualifiers on region features are biological metadata, not merge diagnostics.
+    # The merge writer already encodes each tissue name before joining the lists.
+    tissue_keys = TISSUE_ATTRIBUTES if feature in TRANSCRIPT_FEATURES else ()
     retained = [token for token in tokens if token.separator and
-                (feature == "region" or token.key in BIOLOGICAL_ATTRIBUTES)]
+                (feature == "region" or token.key in BIOLOGICAL_ATTRIBUTES or token.key in tissue_keys)]
     retained.sort(key=lambda token: ATTRIBUTE_ORDER.get(token.key, len(ATTRIBUTE_ORDER)))
     # Preserve GFF wire values: commas/ranges and Target/Gap spaces carry syntax.
-    rendered = [f"{token.key}={token.value}" if token.separator == "=" else
+    rendered = [f"{token.key}={token.value}" if token.separator == "=" or token.key in tissue_keys else
                 format_gff3_attributes([(token.key, token.value)]) for token in retained]
     return ";".join(part for part in rendered if part != ".") or "."
 

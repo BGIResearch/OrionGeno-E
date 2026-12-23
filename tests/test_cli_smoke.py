@@ -53,6 +53,10 @@ class TestCLIBasics:
             "evidence-merge",
             "dropped-transcripts",
             "tissue-annotate",
+            "rna-search",
+            "rna-download",
+            "protein-search",
+            "protein-download",
         ],
     )
     def test_main_cli_subcommand_help(self, command):

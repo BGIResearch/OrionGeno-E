@@ -153,3 +153,5 @@ class DecisionEvidenceIndex:
     prediction_scope: bool = False
     source_vote_groups: dict[str, str] = field(default_factory=dict)
     prediction_splice_qc: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict)
+    rna_chain_support: dict[tuple, tuple[int, float]] = field(default_factory=dict)
+    long_chain_reads: dict[tuple, int] = field(default_factory=dict)

@@ -28,6 +28,7 @@ from .evidence import (
 )
 from .loci import kept_transcript_refs, pseudogene_cds_conflicts
 from .models import (
+    DecisionEvidenceIndex,
     SourceAnnotation,
 )
 from .provenance import (
@@ -37,15 +38,13 @@ from .provenance import (
     write_decision_summary,
 )
 from .request import MergeRequest
+from .representatives import cds_chain_replacements
 from .learned import LearnedSelector
 from .predictions import configure_evidence, load_sources, prediction_queries, unique_specs
 from .selection import (
     select_decision_transcripts,
 )
-from .utr import (
-    decorate_selected_oriongeno_utrs,
-    evidence_utr_replacements,
-)
+from .utr import evidence_utr_replacements
 from .writer import (
     write_clustered_annotation_records,
 )
@@ -102,8 +101,26 @@ def integrate_structures(request: MergeRequest, output_handle, summary, coding_q
             order=1,
         ),
     ]
+    kept = kept_transcript_refs(sources)
+    conflict_keys = pseudogene_cds_conflicts(kept)
+    # Original has structural inputs only. Break ties by spliced length and ID.
+    duplicates = cds_chain_replacements(
+        (ref for ref in kept if (ref.source.key, ref.transcript.transcript_id) not in conflict_keys),
+        {}, DecisionEvidenceIndex(),
+    )
+    if duplicates:
+        for tid, old in replacements.items():
+            if ("evidence", old) in duplicates:
+                replacements[tid] = duplicates["evidence", old][1]
+        for example in replacement_stats["replacement_examples"]:
+            example["evidence_transcript"] = replacements[example["oriongeno_transcript"]]
+        for source in sources:
+            retained = {
+                tid for tid, t in source.annotation.transcripts.items()
+                if (source.key, tid) not in duplicates and t.record_indices - source.drop_indices
+            }
+            source.drop_indices.update(records_to_drop_for_unselected(source.annotation, retained))
     provenance_rows = original_provenance_rows(sources, replacements)
-    conflict_keys = pseudogene_cds_conflicts(kept_transcript_refs(sources))
     for row in provenance_rows:
         if (row["source_key"], row["transcript_id"]) in conflict_keys:
             row.update(selected="false", reason=PSEUDOGENE_CDS_CONFLICT, confidence_tier="deferred")
@@ -116,11 +133,13 @@ def integrate_structures(request: MergeRequest, output_handle, summary, coding_q
         output_handle=output_handle,
         sources=sources,
         provenance_by_transcript=decision_provenance_attributes(provenance_rows),
+        tissue_support_path=request.inputs.tissue_support_path,
     )
     summary["integration"] = {
         "merge_mode": MERGE_MODE_ORIGINAL,
         **replacement_stats,
         **clustering_stats,
+        "cds_chain_duplicates_dropped": len(duplicates),
         "pseudogene_final_cds_conflicts": len(conflict_keys),
     }
     return source_stats, provenance_rows
@@ -173,11 +192,7 @@ def integrate_learned(request: MergeRequest, output_handle, summary, coding_qc_g
         coding_qc_genome=coding_qc_genome,
         policy=request.policy,
         learned=learned,
-    )
-    decision_stats.update(
-        decorate_selected_oriongeno_utrs(
-            sources, selected_by_source, rna_transcripts, decision_rows
-        )
+        rna_specs=rna_transcripts,
     )
     for source in sources:
         source.drop_indices |= records_to_drop_for_unselected(
@@ -188,6 +203,7 @@ def integrate_learned(request: MergeRequest, output_handle, summary, coding_qc_g
         output_handle=output_handle,
         sources=sources,
         provenance_by_transcript=decision_provenance_attributes(decision_rows),
+        tissue_support_path=request.inputs.tissue_support_path,
         source_overrides_by_transcript=decision_source_overrides(decision_rows),
     )
     provenance_rows = decision_rows

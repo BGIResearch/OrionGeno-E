@@ -152,6 +152,8 @@ def build_evidence_merge_parser(prog: str = "main.py evidence-merge") -> argpars
         default="",
         help="Genome FASTA used to validate annotation coordinates and prediction CDS integrity in Linear/Nonlinear.",
     )
+    parser.add_argument("--tissue-support", default="",
+                        help="Filtered RNA structures and library indices from the workflow transcript merge.")
     add_policy_arguments(parser)
     parser.add_argument("--merge-model", default="", help="Fitted model.pkl for Linear or Nonlinear.")
     parser.add_argument("--merge-features", default="", help="Reference-free complete-evidence features.tsv matching all declared annotations and evidence.")
@@ -207,6 +209,7 @@ def run_evidence_merge(args: argparse.Namespace) -> dict[str, object]:
                 merge_features_path=args.merge_features or None,
                 merge_features_manifest_path=args.merge_features_manifest or None,
                 reference_genome_path=args.genome or None,
+                tissue_support_path=args.tissue_support or None,
             ),
             MergeOutputs(
                 output_path=args.output,

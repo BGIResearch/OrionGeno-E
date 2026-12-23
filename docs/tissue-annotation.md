@@ -1,45 +1,108 @@
-# Tissue expression in the annotation workflow
+# Tissue support and expression
 
-Tissue expression analysis is part of the annotation workflow. Add tissue names
-to the RNA evidence list and run the normal Snakemake command. After annotation
-merging, the workflow reuses the RNA alignments to quantify the final gene models
-and reports expression by tissue in tables linked by the final gene IDs.
+Add a tissue name at the end of a library's row in `rnaseq.list`. Keep both
+mates on the same line. Use the same spelling for replicates and underscores
+in names such as `left_lung`.
+
+```text
+/data/brain1_R1.fastq.gz /data/brain1_R2.fastq.gz fastq brain
+/data/brain2_R1.fastq.gz /data/brain2_R2.fastq.gz fastq brain
+/data/liver.bam bam liver
+```
+
+Run the [normal workflow](../workflow/README.md#configure-and-launch) once.
+
+| Question | Look here |
+| --- | --- |
+| Which tissues support this transcript structure? | `tissue` and `tissue_support` in column 9 of either final GFF |
+| How much RNA was detected for this gene? | `gene_tissue_expression.tsv` in the primary GFF’s `.tissue/` directory |
+| Is this gene enriched in a particular tissue? | `gene_tissue_summary.tsv`, using at least two comparable tissues |
+| I already have a GFF or GTF. Can I quantify it? | [Use the standalone command](#reuse-an-existing-annotation-optional) |
+
+## Try the bundled example
+
+Use the [CPU example environment](installation.md#cpu-example) from the
+repository root. This creates a separate example directory. The name `demo`
+is a practice label for the bundled BAM. It carries no biological meaning.
+
+```bash
+python examples/bam_protein/run_demo.py --prepare-only --output outputs/tissue_demo
+printf '%s bam demo\n' "$PWD/examples/bam_protein/inputs/rnaseq.bam" > outputs/tissue_demo/rnaseq.list
+snakemake -s workflow/Snakefile --configfile outputs/tissue_demo/config.json --cores 4
+```
+
+Print the first supported transcript in each GFF.
+
+```bash
+for gff in outputs/tissue_demo/results/oriongeno_evidence.merged*.gff; do
+    echo "$gff"
+    awk -F '\t' '$9 ~ /tissue_support=/ {print $3, $9; exit}' "$gff"
+done
+```
+
+Look for `tissue=demo;tissue_support=1/1` in both files. With a single
+library, both filters start from the same assembly. To resume, repeat the
+Snakemake command. The demo runner regenerates the unlabelled list.
+
+## Transcript support by tissue
+
+**Start with the primary GFF.** It keeps RNA candidates supported in just
+one tissue as well as those supported across the whole panel. Use the global
+GFF to compare the effect of the within-tissue rule.
+
+| File under `results/` | An RNA candidate passes if any listed condition holds |
+| --- | --- |
+| `oriongeno_evidence.merged.gff` | ≥20% of libraries in any labelled tissue, ≥10% of all RNA libraries, or maximum TPM ≥100 |
+| `oriongeno_evidence.merged.global.gff` | ≥10% of all RNA libraries or maximum TPM ≥100 |
+
+For example, one supporting brain library out of five passes the 20% rule.
+If those five are part of a panel of 100 and no other library supports
+the transcript, global support is only 1%. It would need maximum TPM ≥100
+to pass the global filter. Both branches still apply downstream quality checks.
+
+Count each library once and round the required count up. For six libraries
+in one tissue, two must support the candidate to pass the tissue rule.
+Unlabelled rows count towards global support only. Without labels, the
+workflow writes just the primary GFF using the global criteria.
+
+The branches share alignments, per-library assemblies and the initial
+gffcompare merge. Each then builds its own gene models. Compare genomic
+coordinates and strand across files because IDs can differ.
+
+See [RNA support experiments in newt and human](tissue-support-experiments.md)
+for the effect of the earlier 10% within-tissue rule on CDS precision and recall.
+
+### Read column 9
+
+```text
+tissue=brain,liver;tissue_support=4/5,1/3
+```
+
+Read the lists in pairs. Four of five brain libraries and one of three
+liver libraries support the structure. The largest fraction comes first.
+Ties use supporting library count and then tissue name, both descending.
+Names are GFF3 percent-encoded. The lists include every supporting tissue,
+even if its fraction falls below the cutoff.
+
+Each branch matches the final transcript to its filtered RNA assembly by
+sequence, strand and complete intron chain. Single-exon transcripts must
+match both ends. Each distinct library counts once per structure. A row
+without a labelled match omits both attributes. The count and maximum TPM
+in the intermediate RNA transcript ID describe the whole panel.
 
 ## Use tissue labels in the RNA evidence list
 
-The annotation workflow accepts a tissue name after the read type:
+Set `external_evidence.rnaseq_list` to the list shown at the top. The workflow
+reuses sorted alignments and writes gene-level reports under
+`results/oriongeno_evidence.merged.gff.tissue/` by default. Report IDs
+refer to the primary annotation. The workflow creates its own
+`<annotation>.tissue.samples.tsv`. The standalone evidence CLI writes
+its reports to `<evidence-output>.tissue/`.
 
-```text
-/data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
-/data/liver_R1.fastq.gz /data/liver_R2.fastq.gz fastq liver
-/data/heart.fastq.gz fastq heart
-```
-
-Set `external_evidence.rnaseq_list` to this list in your local configuration,
-along with the genome, checkpoint, and other evidence paths. From the repository
-root, run:
-
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
-```
-
-The default target automatically quantifies the final merged annotation and
-writes the tables below to `<merged-output>.tissue/`. With the default output
-path, this is `results/oriongeno_evidence.merged.gff.tissue/` under `base_dir`.
-Existing sorted BAMs are reused; each labelled library receives fixed-reference
-StringTie quantification. No extra switch, command, or user-prepared sample sheet
-is needed. The workflow generates its own `<annotation>.tissue.samples.tsv`.
-The standalone evidence CLI also runs this stage for labelled RNA inputs,
-writing reports to `<evidence-output>.tissue/`.
-
-Rows without a tissue label participate in annotation construction only. Each
-labelled row is one library, with IDs such as `tissue1` retained across label
-changes. Multiple rows may share a tissue name, but may not reuse the same input
-file. Expression tables use the final annotation's gene IDs; `brain` identifies
-the input tissue and does not imply every predicted gene is brain-expressed.
-A single sampled tissue supports expression levels and detection labels; Tau
-and tissue enrichment require comparisons with other tissues.
+Each labelled row represents a distinct library. Reuse a tissue name across
+libraries, but use each input file only once. A single sampled tissue can
+support detection and expression estimates. Tau and enrichment require
+comparisons across tissues.
 
 `isoseq`, `bam_isoseq`, and the long-read part of `mix`/`bam_mix` may include
 collapsed transcripts. Their inline tissue labels therefore provide structural

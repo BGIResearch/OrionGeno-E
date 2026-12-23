@@ -144,6 +144,10 @@ def _work_file(filename):
     return os.path.join(EVIDENCE_WORK_DIR, filename)
 
 
+def _shared_file(filename):
+    return os.path.join(config.get("_shared_evidence_dir", EVIDENCE_WORK_DIR), filename)
+
+
 def _benchmark_file(filename):
     return os.path.join(EVIDENCE_LOG_DIR, f"{filename}.benchmark.tsv")
 
@@ -372,7 +376,7 @@ def _junction_long_bam(wildcards):
 
 
 def _junction_stats_file(sample_id, library_type):
-    return _work_file(f"{sample_id}.{library_type}.junction_read_stats.tsv")
+    return _shared_file(f"{sample_id}.{library_type}.junction_read_stats.tsv")
 
 
 def _junction_stats_summary_file(sample_id, library_type):
@@ -411,24 +415,34 @@ def _hisat2_index_inputs(wildcards):
 
 
 EVIDENCE_TRANSCRIPT_SAMPLE_GTFS = [
-    _work_file(sample["expected"]["gtf"]) for sample in EVIDENCE_TRANSCRIPT_SAMPLES
+    _shared_file(sample["expected"]["gtf"]) for sample in EVIDENCE_TRANSCRIPT_SAMPLES
 ]
 EVIDENCE_MARKER_TRANSCRIPT_ASSEMBLY = os.path.join(EVIDENCE_WORK_DIR, "transcripts_assemble.success")
 
 EVIDENCE_MERGED_TRANSCRIPTS_GTF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.merged.gtf")
+EVIDENCE_GLOBAL_GTF = ""
+EVIDENCE_TISSUE_SUPPORT = (
+    EVIDENCE_MERGED_TRANSCRIPTS_GTF + ".tissue.tsv"
+    if any(sample.get("tissue") for sample in EVIDENCE_TRANSCRIPT_SAMPLES) else ""
+)
+if not GLOBAL_BRANCH and EVIDENCE_TISSUE_SUPPORT:
+    GLOBAL_CONFIG = global_annotation_config(config)
+    EVIDENCE_GLOBAL_GTF = os.path.join(
+        GLOBAL_CONFIG["external_evidence"]["work_dir"], os.path.basename(EVIDENCE_MERGED_TRANSCRIPTS_GTF)
+    )
 EVIDENCE_JUNCTION_COUNT_SAMPLE_BEDS = [
     _work_file(f"{sample_id}.bam.sorted.bam.junc.bed")
     for sample_id in EVIDENCE_PRIMARY_JUNCTION_SAMPLE_IDS
 ]
-EVIDENCE_JUNCTION_BED = _work_file(f"{EVIDENCE_GENOME_PREFIX}.junc.bed")
-EVIDENCE_DEDUPLICATED_PROTEINS = _work_file(f"{EVIDENCE_PROTEIN_PREFIX}.uniq")
-EVIDENCE_PROTEIN_ALIGNMENT_GFF = _work_file(
+EVIDENCE_JUNCTION_BED = _shared_file(f"{EVIDENCE_GENOME_PREFIX}.junc.bed")
+EVIDENCE_DEDUPLICATED_PROTEINS = _shared_file(f"{EVIDENCE_PROTEIN_PREFIX}.uniq")
+EVIDENCE_PROTEIN_ALIGNMENT_GFF = _shared_file(
     f"{EVIDENCE_GENOME_PREFIX}.{EVIDENCE_PROTEIN_PREFIX}.uniq.palign.gff"
 )
 EVIDENCE_RAW_PROTEIN_ALIGNMENT = f"{EVIDENCE_PROTEIN_ALIGNMENT_GFF}.raw.gff"
-EVIDENCE_EXTERNAL_CDS_GFF = _work_file(f"{EVIDENCE_CDS_PREFIX}.normalized.gff")
-EVIDENCE_CDS_PROTEINS = _work_file(f"{EVIDENCE_CDS_PREFIX}.proteins.fasta")
-EVIDENCE_COMBINED_PROTEINS = _work_file(f"{EVIDENCE_PROTEIN_PREFIX}.all")
+EVIDENCE_EXTERNAL_CDS_GFF = _shared_file(f"{EVIDENCE_CDS_PREFIX}.normalized.gff")
+EVIDENCE_CDS_PROTEINS = _shared_file(f"{EVIDENCE_CDS_PREFIX}.proteins.fasta")
+EVIDENCE_COMBINED_PROTEINS = _shared_file(f"{EVIDENCE_PROTEIN_PREFIX}.all")
 EVIDENCE_FIXED_ALIGNMENT_GFF = _work_file(f"{EVIDENCE_GENOME_PREFIX}.palign.fixed.gff")
 EVIDENCE_ORIENTED_RAW_TRANSCRIPTS_GTF = _work_file(
     f"{EVIDENCE_GENOME_PREFIX}.oriented.raw.gtf"
@@ -564,7 +578,7 @@ EVIDENCE_FUNCTIONAL_TRANSCRIPTS = _work_file(
 EVIDENCE_FUNCTIONAL_UNIPROT = (
     EVIDENCE_CONFIG.get("swissprot", "")
     if EVIDENCE_CONFIG.get("swissprot", "") not in (None, "")
-    else _work_file("uniprot_sprot.fasta")
+    else _shared_file("uniprot_sprot.fasta")
 )
 EVIDENCE_PROTEIN_SOURCE_FASTA = (
     EVIDENCE_CONFIG.get("proteins", "")
@@ -581,7 +595,7 @@ EVIDENCE_ORF_REFERENCE_PROTEINS = (
     if RUN_CDS_EVIDENCE and RUN_PROTEIN_DEDUPLICATE
     else EVIDENCE_CDS_PROTEINS if RUN_CDS_EVIDENCE else EVIDENCE_DEDUPLICATED_PROTEINS
 )
-EVIDENCE_FUNCTIONAL_DB_PREFIX = _work_file("uniprot")
+EVIDENCE_FUNCTIONAL_DB_PREFIX = _shared_file("uniprot")
 EVIDENCE_FUNCTIONAL_DIAMOND_DB = f"{EVIDENCE_FUNCTIONAL_DB_PREFIX}.dmnd"
 EVIDENCE_FUNCTIONAL_BLASTP = _work_file(f"{EVIDENCE_GENOME_PREFIX}.functional_annotation.blastp")
 EVIDENCE_EXTRA_GFF = _work_file(
@@ -669,7 +683,8 @@ def _long_sorted_bam(wildcards):
 
 
 
-include: "evidence_transcripts.smk"
+if not GLOBAL_BRANCH:
+    include: "evidence_transcripts.smk"
 include: "evidence_models.smk"
 include: "evidence_locus.smk"
 include: "evidence_pseudogene_discovery.smk"

@@ -1,12 +1,17 @@
 # Input formats
 
+For a first run, find your genome FASTA, RNA files and related proteins.
+Use a [checkpoint or a prediction GFF](model-inputs.md) for the same genome.
+[Copy the five-path configuration](../workflow/README.md#2-set-five-paths) once
+you have written the RNA list.
+
 ## Genome and annotations
 
 | Input | Format and requirement |
 | --- | --- |
 | Genome | FASTA with unique sequence identifiers; use one assembly throughout the run. |
 | Sequence checkpoint | Compatible OrionGeno checkpoint directory; see [model inputs](model-inputs.md). |
-| RNA manifest | Whitespace-delimited text, one sample per line. |
+| RNA manifest | Text file with one library per line. |
 | Homologous proteins | Protein FASTA, preferably from related species. |
 | Existing prediction or evidence annotation | GFF/GFF3 or GTF with transcript relationships and matching contig identifiers. |
 | Optional CDS evidence | CDS-bearing GFF/GTF annotation through `external_evidence.cds`. |
@@ -23,8 +28,10 @@ Avoid whitespace in manifest paths.
 
 ## RNA manifest modes
 
-The type tag follows the input paths. Add an optional tissue label after the tag.
-Replace filenames with absolute paths.
+Create a plain text file named `rnaseq.list` with no header. For each library,
+write the path or paths, then a type tag and an optional tissue name.
+Use spaces between fields. Pick a row below and replace filenames with
+absolute paths. A paired-end library occupies one line.
 
 | Input type | Manifest line |
 | --- | --- |
@@ -37,7 +44,9 @@ Replace filenames with absolute paths.
 | Paired short reads plus long reads | `read_1.fastq.gz read_2.fastq.gz long.fasta mix` |
 | Short and long alignments | `short.bam long.bam bam_mix` |
 
-For tissue annotation in the same workflow:
+**Add the last column to compare tissues.** In this example, `brain`,
+`liver` and `heart` are labels you choose. With at least one label, the
+workflow produces [two GFFs with tissue support](tissue-annotation.md#transcript-support-by-tissue).
 
 ```text
 /data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
@@ -47,9 +56,10 @@ For tissue annotation in the same workflow:
 
 Each row is one library; both mates share its tissue label. Labels are single
 whitespace-delimited fields, so use underscores for multiword names. Unlabelled
-rows still contribute to gene-model construction. Labelled rows also produce
-gene-level tissue expression tables after the final annotation is ready, using
-the existing BAM alignments. See [tissue annotation](tissue-annotation.md).
+rows still contribute to the global transcript support count. Labelled rows
+also count toward the [20% support cutoff within each tissue](tissue-annotation.md#transcript-support-by-tissue).
+After annotation, the workflow reuses the labelled BAM alignments to produce
+[gene-level tissue expression tables](tissue-annotation.md).
 
 Provided BAMs undergo `samtools quickcheck` and genome sequence-dictionary checks
 before sorting and StringTie assembly. Unknown contigs or conflicting lengths

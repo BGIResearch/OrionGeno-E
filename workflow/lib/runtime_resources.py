@@ -23,6 +23,8 @@ def alignment_threads(allocated, align_requested, sort_requested):
 
 def memory_request(megabytes, budget):
     """Reject oversized jobs before Snakemake silently caps their declarations."""
+    budget = getattr(budget, "value", budget)  # Snakemake 9 wraps budgets in Resource.
+
     def resolve(wildcards):
         requested = int(megabytes)
         if budget is not None and requested > int(budget):

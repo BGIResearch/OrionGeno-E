@@ -1,12 +1,17 @@
 # Annotation assessment
 
-The supplied tools assess annotation structure against a reference and protein
-completeness against a BUSCO lineage. Run commands from the repository root.
-Use the same genome assembly and sequence names for query and reference inputs.
+| What do you want to check? | What you need |
+| --- | --- |
+| [Do coding structures match a reference?](#protein-coding-structure) | The genome FASTA, a reference annotation and the final GFF for that assembly |
+| [How many expected proteins are present?](#busco-completeness) | The final GFF, genome FASTA and a matching BUSCO lineage dataset |
+| [Where do pseudogene predictions overlap?](#pseudogene-overlap) | Query and reference pseudogene annotations |
+
+Run the commands from the repository root. Check that sequence names
+match across the genome, annotation and reference.
 
 ## Benchmark results
 
-[Benchmark](benchmark.md).
+[Compare methods across 19 species](benchmark.md).
 
 ## Protein-coding structure
 

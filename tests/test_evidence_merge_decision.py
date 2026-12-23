@@ -1097,6 +1097,8 @@ def test_same_structure_duplicate_points_to_selected_replacement():
 def test_exact_cds_hybrid_uses_oriongeno_for_coding_and_evidence_for_structure(
     tmp_path, learned_merge,
 ):
+    support = tmp_path / "support.tsv"
+    support.write_text('["brain", "brain"]\nchr1\t+\t1,90\t1\n')
     oriongeno_path = tmp_path / "oriongeno.gff"
     evidence_path = tmp_path / "evidence.gff"
     genome_path = tmp_path / "genome.fa"
@@ -1144,6 +1146,7 @@ def test_exact_cds_hybrid_uses_oriongeno_for_coding_and_evidence_for_structure(
                 oriongeno_path=oriongeno_path,
                 evidence_path=evidence_path,
                 coding_qc_genome_path=genome_path,
+                tissue_support_path=support,
             ),
             MergeOutputs(output_path=output_path, decision_summary_path=decision_path),
             MergePolicy(
@@ -1166,8 +1169,10 @@ def test_exact_cds_hybrid_uses_oriongeno_for_coding_and_evidence_for_structure(
     assert gene[1] == "Evidence,OrionGeno"
     assert transcript[1] == "Evidence,OrionGeno"
     assert "ID=EVIDENCE_et1" in transcript[8]
+    assert "tissue=brain;tissue_support=1/2" in transcript[8]
     assert "origin_source" not in transcript[8]
     transcript[8] = archived_attributes(output_path, "EVIDENCE_et1")
+    assert "tissue=brain" in transcript[8] and "tissue_support=1/2" in transcript[8]
     assert "origin_source=Evidence" in transcript[8]
     assert "evidence_source=Evidence,OrionGeno" in transcript[8]
     assert "agreement_type=exact_cds" in transcript[8]

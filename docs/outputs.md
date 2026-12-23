@@ -1,14 +1,51 @@
 # Output reference
 
-Tissue labels in the RNA evidence list automatically add gene-level expression
-reports at `<merged-output>.tissue/` after the final gene models are available.
-The normal workflow command produces these tables alongside the annotation.
-See [tissue expression outputs](tissue-annotation.md) for TPM, Tau, enrichment,
-and separate long-read support. The optional standalone `tissue-annotate` command
-provides the same reports for an existing annotation.
+## Which file should I open?
 
-Paths below use the default filenames and are relative to the `base_dir` you
-set in the run configuration.
+Start in the `results/` directory inside your configured `base_dir`.
+The default workflow writes the following files.
+
+| I want to… | Open |
+| --- | --- |
+| See final gene and transcript locations | **`oriongeno_evidence.merged.gff`** |
+| Compare global and within-tissue RNA filtering | `oriongeno_evidence.merged.global.gff`, available with tissue labels |
+| Find out which inputs contributed to a transcript | Column 2 and `oriongeno_evidence.merged.gff.provenance.tsv` |
+| Look up expression by tissue | `oriongeno_evidence.merged.gff.tissue/gene_tissue_expression.tsv` |
+| Obtain final protein or RNA sequences | [Export FASTA files](#export-final-sequences) |
+| Investigate a failed job | [Workflow reports](#workflow-reports) |
+
+### Read one transcript
+
+A GFF row has nine columns. This shortened example shows the ones you
+usually need first.
+
+| Column | Example | Meaning |
+| --- | --- | --- |
+| 1 | `chr1` | Sequence name in your genome FASTA |
+| 2 | `Evidence,OrionGeno` | Both sources contributed to this transcript. This field describes origin, without assigning a confidence score. |
+| 3 | `mRNA` | A coding transcript. Count `gene` rows for genes and `mRNA` rows for coding transcripts. |
+| 4, 5, 7 | `101`, `900`, `+` | Start, end and strand. Coordinates start at 1 and include both ends. |
+| 9 | `ID=t1;Parent=g1` | Transcript `t1` belongs to gene `g1`. Its exon and CDS rows refer back to `t1`. |
+| 9 | `tissue=brain,liver;tissue_support=4/5,1/3` | Four of five brain libraries and one of three liver libraries support the structure. |
+
+Both GFFs report [tissue support](tissue-annotation.md#transcript-support-by-tissue)
+when a labelled library matches. For expression levels, look up the parent
+gene in the primary annotation's `.tissue/` tables. Gene IDs can differ
+between the two annotations.
+
+## Export final sequences
+
+The FASTA files in `results/evidence/` describe the evidence branch.
+To get sequences for the **final** models, use the merged GFF and the same
+genome FASTA that you used for annotation. Replace both absolute paths.
+
+```bash
+run_dir=/absolute/path/to/runs/my_assembly
+gffread "$run_dir/results/oriongeno_evidence.merged.gff" \
+  -g /absolute/path/genome.fna \
+  -w "$run_dir/results/merged.transcripts.fasta" \
+  -y "$run_dir/results/merged.proteins.fasta"
+```
 
 ## Annotation and sequence files
 
@@ -26,8 +63,16 @@ set in the run configuration.
 | `results/evidence/oriongeno_evidence.pseudogene_catalog.events.tsv` | Genomic disabling positions and supporting proteins. |
 | `results/evidence/oriongeno_evidence.pseudogene_catalog.manifest.json` | Discovery settings, input fingerprints, counts, and support definition. |
 | `results/evidence/oriongeno_evidence.summary.json` | Source/destination paths and sizes of the exported evidence products. |
-| `results/oriongeno_evidence.merged.gff` | Final merged annotation. |
+| `results/oriongeno_evidence.merged.gff` | Primary annotation. Includes the within-tissue support rule when tissue labels are present. |
+| `results/oriongeno_evidence.merged.global.gff` | Additional annotation for labelled runs. Uses global RNA support ≥10% or maximum TPM ≥100. |
 | `results/oriongeno_evidence.merged.summary.json` | Merge counts and settings. |
+
+With a custom `merged_output` such as `results/sample.gff3`, the additional
+file is `results/sample.global.gff3`. Each annotation has its own provenance
+and run manifest. The global run stores its summary in `results/global/`
+and its evidence products in `results/evidence/global/` by default.
+Expression tables and the optional `.dropped_transcripts.gff3` export
+use the primary annotation only.
 
 The candidate report alone does not change the annotation. Subsequent labeling
 removes CDS records only for audited transcripts with validated disabling
@@ -40,18 +85,11 @@ merge. Review loci stay in the audit tables. Final gene-locus counts come from
 `oriongeno_evidence.merged.gff` after locus rebuilding. See the
 [pseudogene guide](pseudogene-candidates.md) for all catalog products and settings.
 
-The evidence FASTA files represent the evidence branch, not the final merged
-annotation. To extract final transcripts and proteins with gffread:
-
-```bash
-run_dir=/absolute/path/to/runs/my_assembly
-gffread "$run_dir/results/oriongeno_evidence.merged.gff" \
-  -g /absolute/path/genome.fna \
-  -w "$run_dir/results/merged.transcripts.fasta" \
-  -y "$run_dir/results/merged.proteins.fasta"
-```
-
 ## Merge sidecars
+
+The final GFF contains [one coding transcript per exact CDS chain](evidence-merge-guide.md#one-transcript-per-cds-chain).
+In Linear and Nonlinear runs, look for `lower_same_cds_chain_rank` in the
+decision table and follow `replaced_by_provenance_id` to the retained transcript.
 
 The default sidecar prefix is the full merged output filename.
 
@@ -92,6 +130,7 @@ with project-local feature identifiers and retained biological qualifiers.
 
 The GFF keeps `ID`, `Parent`, existing `Name`, `Dbxref`, `product`, other standard
 GFF relationships and biological qualifiers, biotypes, and `provenance_id`.
+Transcripts with labelled RNA support also carry `tissue` and `tissue_support`.
 Qualifiers such as `pseudo`, `partial`, `start_range`, `end_range`, `exception`,
 `transl_except`, `transl_table`, `experiment` and `inference` remain available.
 Region/biosource qualifiers are retained. Rebuilt genes without a display name
@@ -99,8 +138,8 @@ use their existing local gene ID as `Name`; no GeneID, XM/XP accession, gene
 symbol, product name or `gbkey` is invented. The complete retained-key list is in
 [`gff_attributes.py`](../oriongeno/merge/gff_attributes.py).
 
-Merge scores, confidence labels, model probabilities, source paths, repair details,
-duplicate counts and other custom attributes move out of column 9. Their complete
+The workflow stores merge scores, confidence labels, model probabilities,
+source paths, repair details and duplicate counts in the companion tables. Their complete
 pre-compaction values remain in `.attributes.tsv`; decision and provenance reports
 continue to provide their structured views. Main CLI/workflow merges apply this
 layout after selection and locus rebuilding in Original, Linear and Nonlinear

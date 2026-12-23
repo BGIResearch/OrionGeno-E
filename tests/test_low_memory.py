@@ -1,5 +1,6 @@
 import bz2
 import gzip
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -109,6 +110,9 @@ def test_memory_budget_respects_nested_container_headroom(tmp_path):
     assert workflow_memory_mb(1024, available=8 * 1024**3) == 1024
     assert workflow_memory_mb("auto", available=1024**3) == 819
     assert memory_request(2048, 4096)(None) == 2048
+    assert memory_request(2048, SimpleNamespace(value=None))(None) == 2048
+    with pytest.raises(ValueError, match="Job requests"):
+        memory_request(4096, SimpleNamespace(value=2048))(None)
     with pytest.raises(ValueError, match="Job requests"):
         memory_request(4096, 2048)(None)
     for invalid in [0, -1, True, 1.5]:

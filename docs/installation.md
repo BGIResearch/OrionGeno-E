@@ -1,23 +1,55 @@
 # Installation
 
-Run installation commands from the repository root. The full workflow uses Linux
-x86-64 and an NVIDIA GPU for sequence prediction. Merging existing annotations
-does not require GPU inference.
+Choose the smallest setup that covers your task. Run commands from the
+repository root on Linux. If you have Git and Conda, get the code once.
+
+```bash
+git clone https://github.com/BGIResearch/OrionGeno-E.git
+cd OrionGeno-E
+```
+
+| Task | Setup |
+| --- | --- |
+| Run the bundled example or reuse predictions with one short-read BAM | [CPU example environment](#cpu-example) |
+| Combine two existing annotations with Original | [Python only](#two-file-merge) |
+| Predict genes from a genome | [GPU environment](#environment) and a [prediction checkpoint](model-inputs.md) |
+
+## CPU example
+
+```bash
+conda env create -f examples/bam_protein/environment.yml
+conda activate oriongeno-demo
+python examples/bam_protein/run_demo.py --cores 4
+```
+
+When the last line begins with `Demo completed`, [check the result](../examples/bam_protein/README.md#results).
+Keep the checkout. The runner uses the code and data in it directly.
+For raw reads, install the relevant aligner too, HISAT2 for short reads
+and minimap2 for long reads.
+
+## Two-file merge
+
+Use a Python 3.10+ environment for the [standalone Original merge](../README.md#merge-existing-annotations).
+
+```bash
+python -m pip install .
+python -m oriongeno evidence-merge --help
+```
 
 ## Environment
 
-The supplied dependency files specify Python 3.10.18, PyTorch 2.7.0+cu126,
-`causal-conv1d` 1.5.2, and `mamba-ssm` 2.2.5. The native wheels target the exact
-Python/PyTorch/CUDA/ABI combination in those files.
+Use this setup for sequence prediction on Linux x86-64 with an NVIDIA GPU.
+The supplied files pair Python 3.10.18 and PyTorch 2.7.0+cu126 with
+`causal-conv1d` 1.5.2 and `mamba-ssm` 2.2.5. Keep these versions together.
 
 ```bash
-mamba env create -f environment.min.yml
+conda env create -f environment.min.yml
 conda activate oriongeno
 python -m pip install --no-cache-dir --no-deps -r requirements.native-cu126.txt
 python -m pip install .
 ```
 
-`conda env create -f environment.min.yml` is an alternative to Mamba. The environment
+You can use `mamba env create` in place of `conda env create`. The environment
 includes HISAT2, minimap2, miniprot, SAMtools, StringTie, gffcompare, gffread,
 DIAMOND, BLAST, SNAP, TransDecoder, and Snakemake. SNAP integration is disabled by
 default.
@@ -43,19 +75,19 @@ python -m oriongeno --version
 python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
 python -c "import transformers, mamba_ssm, causal_conv1d; print('imports_ok')"
 snakemake --version
-diamond --version
+diamond version
 samtools --version
 ```
 
 CUDA availability should be `True` on the allocated prediction device. Run the
-workflow dry run in the [quick start](../README.md) after setting your input paths.
+workflow dry run in the [workflow guide](../workflow/README.md#configure-and-launch) after setting your input paths.
 
 ## Optional assessment dependency
 
 BUSCO is needed only for the [BUSCO utility](assessment.md):
 
 ```bash
-mamba install -n oriongeno -c conda-forge -c bioconda busco
+conda install -n oriongeno -c conda-forge -c bioconda busco
 ```
 
 Supply a downloaded lineage dataset for its offline mode.

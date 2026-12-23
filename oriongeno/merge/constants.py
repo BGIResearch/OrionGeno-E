@@ -14,6 +14,8 @@ STALE_GENE_ATTRIBUTE_RENAMES = {
     "geneID": "original_geneID",
     "gene": "original_gene",
     "gene_name": "original_gene_name",
+    "tissue": "original_tissue",
+    "tissue_support": "original_tissue_support",
 }
 
 

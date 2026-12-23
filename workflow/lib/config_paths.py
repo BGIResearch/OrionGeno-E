@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, MutableMapping
+from copy import deepcopy
+from pathlib import Path
 from typing import Any
 
 from workflow.lib.config_values import _is_empty, _is_remote_path
@@ -83,6 +85,38 @@ ANNOTATION_SOURCE_KEYS = (
     "rna_junction_stats",
     "protein_alignments",
 )
+
+
+def global_annotation_config(config):
+    """Isolate the global-only annotation while keeping the original alignment inputs."""
+    branch = deepcopy(config)
+    evidence = branch["external_evidence"]
+    branch["_shared_evidence_dir"] = evidence["work_dir"]
+    for key in ("work_dir", "stage_log_dir"):
+        evidence[key] = str(Path(evidence[key]) / "global")
+
+    for section, keys in (
+        (branch, ("workflow_report", "merge_log", "merge_summary")),
+        (evidence, ("output_gff", "output_proteins", "output_transcripts", "summary", "log",
+                    "pseudogene_candidates", "pseudogene_catalog_prefix")),
+        (branch["oriongeno_splice_qc"], ("scores", "summary", "annotated_gff", "log")),
+    ):
+        for key in keys:
+            path = Path(section[key])
+            section[key] = str(path.parent / "global" / path.name)
+
+    output = Path(branch["merged_output"])
+    branch["merged_output"] = str(output.with_suffix(".global" + (output.suffix or ".gff")))
+    merge = branch["evidence_merge"]
+    for key in ("decision_summary", "run_manifest", "provenance_tsv"):
+        merge[key] = ""
+    if merge.get("merge_features"):
+        # Feature fingerprints bind each table to one annotation and its splice scores.
+        feature_dir = merge.get("feature_work_dir") or Path(merge["merge_features"]).parent
+        merge["feature_work_dir"] = str(Path(feature_dir) / "global")
+        merge["merge_features"] = merge["merge_features_manifest"] = ""
+        branch["oriongeno_splice_qc"]["enabled"] = True
+    return branch
 
 
 def resolve_config_paths(config: MutableMapping[str, Any]) -> list[str]:

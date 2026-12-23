@@ -1,6 +1,7 @@
 """Command adapter for evidence stream transformations."""
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -67,6 +68,7 @@ from .streams.transcripts import (
     junction_protein_id_lines,
     multi_tissue_merge_gtf_lines,
     single_tissue_merge_gtf_lines,
+    write_tissue_support,
 )
 
 
@@ -83,10 +85,15 @@ def main(
     p.add_argument("genome")
     sub.add_parser("filter-alt-est-sam")
     sub.add_parser("duplicate-alt-est-sam")
-    sub.add_parser("single-tissue-merge-gtf")
+    single = sub.add_parser("single-tissue-merge-gtf")
     p = sub.add_parser("multi-tissue-merge-gtf")
     p.add_argument("samples")
     p.add_argument("num_tissues", type=int)
+    p.add_argument("--global-only", action="store_true", help="Use only the global and TPM filters")
+    for command in (single, p):
+        command.add_argument("--tissue-labels", type=json.loads, default=(),
+                             help="JSON array of tissue labels in gffcompare query order")
+        command.add_argument("--tissue-support-out", default="", help="Filtered RNA structures and library indices")
     sub.add_parser("ensure-gff-strand")
     sub.add_parser("external-cds-parent-features")
     sub.add_parser("external-transcripts-to-genes")
@@ -172,12 +179,17 @@ def main(
     elif args.command == "duplicate-alt-est-sam":
         write_lines(duplicate_alt_est_sam_lines(input_handle), output_handle)
     elif args.command == "single-tissue-merge-gtf":
-        write_lines(single_tissue_merge_gtf_lines(input_handle), output_handle)
+        lines = single_tissue_merge_gtf_lines(input_handle)
+        if args.tissue_support_out:
+            write_tissue_support(args.tissue_support_out, lines, args.tissue_labels)
+        write_lines(lines, output_handle)
     elif args.command == "multi-tissue-merge-gtf":
-        write_lines(
-            multi_tissue_merge_gtf_lines(input_handle, read_lines(args.samples), args.num_tissues),
-            output_handle,
-        )
+        with open(args.samples, encoding="utf-8") as samples:
+            write_lines(
+                multi_tissue_merge_gtf_lines(input_handle, samples, args.num_tissues, args.tissue_labels,
+                                             global_only=args.global_only, support_path=args.tissue_support_out),
+                output_handle,
+            )
     elif args.command == "ensure-gff-strand":
         write_lines(ensure_gff_strand_lines(input_handle), output_handle)
     elif args.command == "external-cds-parent-features":

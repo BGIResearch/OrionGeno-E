@@ -132,7 +132,7 @@ external_evidence:
   # The evidence workflow requires at least one of rnaseq_list or est.
   # RNA-seq list format:
   #   /path/read_1.fq.gz /path/read_2.fq.gz fastq
-  # Add an optional tissue label after the type to quantify final gene models:
+  # A tissue label adds a global-only GFF and expression tables for the primary GFF.
   #   /path/read_1.fq.gz /path/read_2.fq.gz fastq brain
   #   /path/aligned.bam bam
   #   /path/isoseq.fasta isoseq
@@ -204,9 +204,8 @@ external_evidence:
   # compatibility checks before sorting. Enable this stricter option only when
   # every genome contig must also be present in each BAM header.
   bam_require_complete_dictionary: false
-  # Optional audit-only BAM scan. These read-level CDS-junction features do not
-  # alter the production evidence-merge score, so keep this off unless the
-  # additional junction audit table is explicitly needed.
+  # Optional BAM scan for junction audits and CDS representative tie-breaking.
+  # Long-read libraries also provide complete intron-chain counts.
   junction_read_stats:
     enabled: false
     samtools_threads: *evidence_threads
@@ -245,6 +244,7 @@ oriongeno_model_qc:
   replacement_min_overlap: 0.8
 
 # Final evidence-guided locus merge.
+# With tissue labels the default target also writes oriongeno_evidence.merged.global.gff.
 merged_output: results/oriongeno_evidence.merged.gff
 merge_summary: results/oriongeno_evidence.merged.summary.json
 merge_log: logs/evidence_merge.log

@@ -1,10 +1,17 @@
 # Model inputs
 
+| What do you want to do? | What you need |
+| --- | --- |
+| Try the [CPU demo](../README.md#try-the-cpu-example) | Everything is included. |
+| Predict genes directly from DNA | Supply an OrionGeno checkpoint directory and an NVIDIA GPU. |
+| Reuse [existing predictions](../workflow/README.md#reuse-annotations) | Supply their GFF for the same assembly. You can skip the checkpoint. |
+| Run the default merge | Snakemake selects the bundled merge model and builds its inputs. |
+
 ## Sequence prediction checkpoint
 
-OrionGeno-E **v1.0.8** uses the [OrionGeno **v1.0.2** sequence prediction weights](https://huggingface.co/BGI-Research/OrionGeno/tree/main/checkpoints/v1.0.2).
-The software and the weights have separate version numbers. Download the
-folder for the species you are annotating using the [quick start](../README.md#2-annotate-a-new-assembly).
+OrionGeno-E **v1.1.0** uses the [OrionGeno **v1.0.2** sequence prediction weights](https://huggingface.co/BGI-Research/OrionGeno/tree/main/checkpoints/v1.0.2).
+The software and the weights have separate version numbers. Choose the
+folder for the group that contains your target species.
 
 | Target group | Folder under `checkpoints/v1.0.2/` |
 | --- | --- |
@@ -18,6 +25,19 @@ folder for the species you are annotating using the [quick start](../README.md#2
 | Arthropods | `Arthopoda` |
 | Other invertebrates | `Other_invertebrata` |
 | Protozoa | `Protozoa` |
+
+### Download a checkpoint
+
+After [installing the GPU environment](installation.md#environment), run
+the following from the repository root. Replace `Angiosperm` with the
+folder for your group. Copy the printed `checkpoint` line into
+[your configuration](../workflow/README.md#2-set-five-paths).
+
+```bash
+weights=checkpoints/v1.0.2/Angiosperm
+hf download BGI-Research/OrionGeno --include "$weights/*" --local-dir .
+printf 'checkpoint: "%s"\n' "$PWD/$weights"
+```
 
 Use the exact spelling and capitalization shown on Hugging Face, including
 `Arthopoda` for arthropods. Set the workflow's top-level `checkpoint` to the

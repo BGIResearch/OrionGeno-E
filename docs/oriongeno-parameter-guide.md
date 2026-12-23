@@ -1,8 +1,9 @@
 # Parameters
 
-Use the [quick start](../README.md) for a complete Snakemake run. The
-[complete YAML](../workflow/config/evidence_merge.yaml) lists all workflow controls.
-Individual commands expose their full interface through `--help`.
+**First run?** Start with the [five paths](../workflow/README.md#2-set-five-paths).
+The workflow fills in the rest from [the full configuration](../workflow/config/evidence_merge.yaml).
+Use this reference to change a specific setting. For a standalone command,
+append `--help` to see its options.
 
 ## Sequence prediction
 
@@ -109,7 +110,7 @@ These keys belong under `external_evidence` in the YAML.
 | `functional` | `false` | Enable functional annotation. |
 | `partial` | `false` | Keep partial coding models. |
 | `bam_require_complete_dictionary` | `false` | Require every genome contig in provided BAM headers. |
-| `junction_read_stats.enabled` | `false` | Generate additional read-quality audit tables. |
+| `junction_read_stats.enabled` | `false` | Generate per-library junction counts and complete long-read chain counts for [CDS representative selection](evidence-merge-guide.md#one-transcript-per-cds-chain). |
 
 Read [input formats](input-formats.md) for RNA manifest field order. The
 `external-evidence` CLI runs the staged Snakemake branch; use

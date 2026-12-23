@@ -37,7 +37,9 @@ from .merge.evidence import (
 from .merge.models import (
     AnnotationInputSpec,
     SourceAnnotation,
+    TranscriptRef,
 )
+from .merge.representatives import cds_chain_replacements
 from .merge.request import MergeInputs, MergeOutputs, StructureRuleRequest
 from .merge.transcripts import (
     same_molecule_segments,
@@ -251,6 +253,18 @@ def merge(request: StructureRuleRequest):
                     reason="same_cds_and_intron_chain_duplicate",
                     replaced_by=":".join(winner_key),
                 )
+
+    retained = (TranscriptRef(s, s.annotation.transcripts[tid])
+                for s in sources for tid in selected[s.key])
+    duplicates = cds_chain_replacements(retained, rows, index)
+    for (source, tid), winner in duplicates.items():
+        selected[source].remove(tid)
+        rows[source, tid].update(selected=False, reason="lower_same_cds_chain_rank",
+                                 replaced_by=":".join(winner))
+    for row in rows.values():
+        previous = tuple(row["replaced_by"].split(":", 1))
+        if previous in duplicates:
+            row["replaced_by"] = ":".join(duplicates[previous])
 
     def write_gff(path, chosen):
         provenance = {}

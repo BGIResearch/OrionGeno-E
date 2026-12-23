@@ -114,6 +114,8 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
         validate_input_file(spec.path, f"RNA junction stats {spec.label}")
     for spec in manifest_inputs:
         validate_input_file(spec.path, f"Manifest input {spec.label}")
+    if request.inputs.tissue_support_path:
+        validate_input_file(request.inputs.tissue_support_path, "Transcript tissue support")
     coding_qc_genome: dict[str, str] | None = None
     if oriongeno_coding_qc.enabled:
         validate_input_file(coding_qc_genome_path or "", "Coding-QC genome")
@@ -133,7 +135,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
     attributes_tsv_path = os.fspath(request.outputs.attributes_tsv_path or f"{output_path}.attributes.tsv")
     input_paths = [
         oriongeno_path, evidence_path, reference_genome_path, coding_qc_genome_path, splice_qc_scores_path,
-        *learned_inputs, *feature_inputs,
+        request.inputs.tissue_support_path, *learned_inputs, *feature_inputs,
         feature_manifest_path(request.inputs) if mode in LEARNED_MERGE_MODES else None,
         *(spec.path for spec in [*trusted_annotations, *candidate_annotations, *utr_annotations,
                                 *rna_transcripts, *rna_junction_stats, *protein_alignments,
@@ -173,6 +175,7 @@ def prepare_request(request: MergeRequest) -> tuple[MergeRequest, dict[str, str]
             manifest_inputs=manifest_inputs,
             coding_qc_genome_path=coding_qc_genome_path,
             reference_genome_path=reference_genome_path,
+            tissue_support_path=request.inputs.tissue_support_path,
             merge_model_path=request.inputs.merge_model_path,
             merge_features_path=request.inputs.merge_features_path,
             merge_features_manifest_path=(

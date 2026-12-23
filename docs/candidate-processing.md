@@ -1,16 +1,19 @@
-# Full processing of external predictions
+# Add predictions from another tool
 
-External gene predictions can optionally use the same coding QC, evidence-guided
-CDS repair, evidence features, Linear/Nonlinear selection and RNA UTR decoration
-as OrionGeno predictions. The decision and provenance tables retain the original
-source labels. In the GFF, each transcript lists its own contributing sources
-in column 2. Each rebuilt `OREV` gene lists the sources of all its retained
-transcripts. See [annotation provenance](outputs.md#read-annotation-provenance)
-for examples.
+Use this option if you have an extra GFF3 or GTF from AUGUSTUS, BRAKER or
+another predictor. Run that tool separately on the same genome. Check that
+contig names match and that transcripts link to their exons and coding regions.
+
+Keep your OrionGeno prediction separate. Give each extra file a unique label.
+After the run, check `source_label`, `transcript_id` and `selected` in
+`results/oriongeno_evidence.merged.gff.decision.tsv`. The
+[final GFF](outputs.md#read-annotation-provenance) lists contributing
+sources in column 2.
 
 ## Enable the option
 
-Add this to a normal target-genome workflow config:
+Edit the `evidence_merge` block in [your workflow configuration](../workflow/README.md#configure-and-launch).
+Create the block if absent. This example applies full processing to both files.
 
 ```yaml
 evidence_merge:
@@ -19,8 +22,8 @@ evidence_merge:
   candidate_annotations:
     - label: BRAKER
       path: /data/target/braker.gtf
-    - label: OtherPredictor
-      path: /data/target/other.gff3
+    - label: AUGUSTUS
+      path: /data/target/augustus.gff3
 ```
 
 The default is `candidate_processing: rules`: candidates retain the existing

@@ -40,6 +40,7 @@ from environment_report import write_environment_report
 from log_diagnostics import safe_write_failure_diagnostics, write_failure_diagnostics
 from runtime_resources import checkpoint_inputs, memory_request
 from oriongeno.multi_predict import parse_device_list
+from workflow.lib.config_paths import global_annotation_config
 from workflow.lib.learned_inputs import configure_learned_inputs
 from workflow_config import (
     build_config_report,
@@ -52,6 +53,7 @@ from workflow_config import (
 configfile: os.fspath(WORKFLOW_DIR / "config" / "evidence_merge.yaml")
 
 
+GLOBAL_BRANCH = "_shared_evidence_dir" in config
 CONFIG_ERRORS = resolve_config_paths(config)
 if not CONFIG_ERRORS:
     config.update(configure_learned_inputs(config))
@@ -68,7 +70,7 @@ ORIGINAL_GENOME_GZ = ""
 _genome_cfg = str(config.get("genome", ""))
 if _genome_cfg.endswith(".gz"):
     _ev_cfg = config.get("external_evidence", {}) or {}
-    _gwork = _ev_cfg.get("work_dir", EVIDENCE_DEFAULTS["work_dir"])
+    _gwork = config.get("_shared_evidence_dir") or _ev_cfg.get("work_dir", EVIDENCE_DEFAULTS["work_dir"])
     _gbase = os.path.basename(_genome_cfg)[:-3]  # strip .gz
     if not (_gbase.endswith(".fna") or _gbase.endswith(".fa") or _gbase.endswith(".fasta")):
         _gbase = _gbase + ".fna"
@@ -666,6 +668,7 @@ rule merge_oriongeno_evidence:
         decision=MERGE_DECISION_INPUT_FILES,
         config_report=WORKFLOW_REPORT,
         pseudogene_manifest=[PSEUDOGENE_CATALOG_PREFIX + ".manifest.json"] if RUN_EVIDENCE else [],
+        tissue_support=EVIDENCE_TISSUE_SUPPORT if RUN_EVIDENCE and EVIDENCE_TISSUE_SUPPORT else [],
         genome=MERGE_MANIFEST_GENOME if MERGE_MANIFEST_GENOME else [],
     output:
         merged=MERGED_OUTPUT,
@@ -686,6 +689,7 @@ rule merge_oriongeno_evidence:
         candidate_min_support_sources=MERGE_CANDIDATE_MIN_SUPPORT_SOURCES,
         extra_args=MERGE_EXTRA_ARGS,
         genome_arg=MERGE_GENOME_ARG,
+        tissue_arg=_optional_cli("--tissue-support", EVIDENCE_TISSUE_SUPPORT if RUN_EVIDENCE else ""),
         pseudogene_manifest_arg=lambda wildcards, input: _optional_cli(
             "--manifest-input", f"pseudogene_catalog={input.pseudogene_manifest[0]}" if input.pseudogene_manifest else ""
         ),
@@ -701,7 +705,7 @@ rule merge_oriongeno_evidence:
             --provenance-tsv {output.provenance:q} \
             --run-manifest {output.manifest:q} \
             --manifest-input resolved_config={input.config_report:q} \
-            {params.genome_arg} {params.pseudogene_manifest_arg} \
+            {params.genome_arg} {params.pseudogene_manifest_arg} {params.tissue_arg} \
             --candidate-min-support-sources {params.candidate_min_support_sources} \
             {params.extra_args} \
             > {log:q} 2>&1
@@ -733,4 +737,22 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_DECISION_SUMMARY:
             """
 
 include: "rules/merge_features.smk"
-include: "rules/tissue_annotation.smk"
+if not GLOBAL_BRANCH:
+    include: "rules/tissue_annotation.smk"
+    if RUN_EVIDENCE and EVIDENCE_GLOBAL_GTF:
+        if ORIGINAL_GENOME_GZ:
+            GLOBAL_CONFIG["genome"] = ORIGINAL_GENOME_GZ
+        ALL_OUTPUTS.append(GLOBAL_CONFIG["merged_output"])
+
+        # Reuse the downstream rules in an isolated namespace. Upstream files
+        # have a single producer in the parent workflow.
+        module global_annotation:
+            snakefile: os.fspath(WORKFLOW_DIR / "Snakefile")
+            config: GLOBAL_CONFIG
+
+        use rule * from global_annotation exclude all, workflow_environment_report, workflow_benchmark_summary, \
+            workflow_failure_diagnostics, bam_preflight, oriongeno_decompress_genome, oriongeno_predict, \
+            oriongeno_evidence_protein_deduplicate, oriongeno_evidence_protein_alignment, \
+            oriongeno_evidence_external_cds_alignment, oriongeno_evidence_cds_proteins, \
+            oriongeno_evidence_protein_source_with_external_cds, oriongeno_evidence_swissprot, \
+            oriongeno_evidence_functional_diamond_db, oriongeno_dropped_transcripts_export as global_*

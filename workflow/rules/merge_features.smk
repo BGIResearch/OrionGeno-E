@@ -1,14 +1,36 @@
+if RUN_EVIDENCE and not GLOBAL_BRANCH and MERGE_MODE in LEARNED_MERGE_MODES:
+    if EVIDENCE_EXTRA_LONG_JUNCTION_SAMPLE_IDS:
+        rule oriongeno_merge_long_junction_counts:
+            input:
+                genome=config["genome"],
+                bam=_long_sorted_bam,
+            output:
+                _work_file("{sample}.long.merge.junc.bed")
+            wildcard_constraints:
+                sample=_wildcard_choices(EVIDENCE_EXTRA_LONG_JUNCTION_SAMPLE_IDS)
+            params:
+                runner=RUNNER,
+                env_prefix=ENV_PREFIX,
+            shell:
+                r"""
+                export PATH="{params.env_prefix}/bin:$PATH"
+                set -o pipefail
+                samtools view {input.bam:q} \
+                  | {params.runner:q} -m oriongeno.evidence_tools.cli compute-junction-counts {input.genome:q} \
+                  > {output:q}
+                """
+
 if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"):
     from oriongeno.merge_features.prepare import input_paths as merge_feature_input_paths
 
     MERGE_FEATURE_SAMPLES = []
-    for sample in EVIDENCE_TRANSCRIPT_SAMPLES:
+    for sample, gtf in zip(EVIDENCE_TRANSCRIPT_SAMPLES, EVIDENCE_TRANSCRIPT_SAMPLE_GTFS):
         beds = []
         if sample["sample_id"] in EVIDENCE_PRIMARY_JUNCTION_SAMPLE_IDS:
-            beds.append(_work_file(f"{sample['sample_id']}.bam.sorted.bam.junc.bed"))
+            beds.append(_shared_file(f"{sample['sample_id']}.bam.sorted.bam.junc.bed"))
         if sample["sample_id"] in EVIDENCE_EXTRA_LONG_JUNCTION_SAMPLE_IDS:
-            beds.append(_work_file(f"{sample['sample_id']}.long.merge.junc.bed"))
-        MERGE_FEATURE_SAMPLES.append({"gtf": _work_file(sample["expected"]["gtf"]), "junctions": beds})
+            beds.append(_shared_file(f"{sample['sample_id']}.long.merge.junc.bed"))
+        MERGE_FEATURE_SAMPLES.append({"gtf": gtf, "junctions": beds})
 
     MERGE_FEATURE_SPEC = {
         "oriongeno": ORIONGENO_GFF,
@@ -48,27 +70,6 @@ if MERGE_MODE in LEARNED_MERGE_MODES and MERGE_CONFIG.get("_auto_merge_features"
             import json
             Path(output[0]).parent.mkdir(parents=True, exist_ok=True)
             Path(output[0]).write_text(json.dumps(params.spec, indent=2) + "\n")
-
-    if EVIDENCE_EXTRA_LONG_JUNCTION_SAMPLE_IDS:
-        rule oriongeno_merge_long_junction_counts:
-            input:
-                genome=config["genome"],
-                bam=_long_sorted_bam,
-            output:
-                _work_file("{sample}.long.merge.junc.bed")
-            wildcard_constraints:
-                sample=_wildcard_choices(EVIDENCE_EXTRA_LONG_JUNCTION_SAMPLE_IDS)
-            params:
-                runner=RUNNER,
-                env_prefix=ENV_PREFIX,
-            shell:
-                r"""
-                export PATH="{params.env_prefix}/bin:$PATH"
-                set -o pipefail
-                samtools view {input.bam:q} \
-                  | {params.runner:q} -m oriongeno.evidence_tools.cli compute-junction-counts {input.genome:q} \
-                  > {output:q}
-                """
 
     rule oriongeno_merge_features:
         input:

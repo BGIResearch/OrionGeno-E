@@ -1,42 +1,25 @@
 # Run the annotation workflow
 
-The Snakemake workflow connects sequence prediction, external evidence, optional
-prediction QC, final annotation merging, and tissue expression analysis when RNA
-libraries have tissue labels. Run commands from the repository root.
+Use this page for your own genome. If you want to see a working example
+first, [run the CPU demo](../README.md#try-the-cpu-example).
 
-For optional supervised project models, use the
-[`project-train` / `project-update` guide](../docs/project-training.md). Select an
-exported version with `evidence_merge.mode` and `evidence_merge.merge_model` in
-each target config; the annotation workflow needs no target reference labels.
+| What you have | Start with |
+| --- | --- |
+| Genome, RNA reads or BAMs, proteins and a checkpoint | [Configure and launch](#configure-and-launch) |
+| The same inputs but an existing OrionGeno prediction instead of a checkpoint | [Reuse annotations](#reuse-annotations) |
+| Assembled transcripts or EST sequences | [EST configuration](#assembled-transcripts) |
+| Two finished annotations | [Merge only](../README.md#merge-existing-annotations) |
 
 ## Configure and launch
 
-Install the [runtime](../docs/installation.md), prepare your
-[inputs](../docs/input-formats.md), and copy the minimal configuration:
+Run from the repository root in your [installed environment](../docs/installation.md).
+The example uses `/data` as the input directory. Substitute your own absolute
+paths, with no spaces. Only the sequence prediction step needs a GPU.
 
-```bash
-cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.local.yaml
-```
+### 1. List the RNA files
 
-Set the genome, checkpoint, RNA manifest, and protein paths in the local file:
-
-```yaml
-base_dir: /absolute/path/to/runs/my_assembly
-validate_input_files: true
-genome: /absolute/path/genome.fna
-checkpoint: /absolute/path/oriongeno_checkpoint
-external_evidence:
-  rnaseq_list: /absolute/path/rnaseq.list
-  proteins: /absolute/path/proteins.faa
-```
-
-The Snakefile loads [config/evidence_merge.yaml](config/evidence_merge.yaml) as its
-complete defaults. Omitted keys inherit those defaults. Relative paths resolve
-against `base_dir`; a relative `base_dir` resolves from the launch directory.
-Use a different `base_dir` for each independent run.
-
-In `rnaseq.list`, each row supplies one library. Add a tissue name after the
-type tag to include it in the final gene expression reports:
+Create `/data/rnaseq.list` in a text editor. Each line is one library.
+Put paired reads on the same line. The last word is an optional tissue name.
 
 ```text
 /data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
@@ -44,57 +27,107 @@ type tag to include it in the final gene expression reports:
 /data/heart.bam bam heart
 ```
 
-Run the complete workflow with one command:
+Tissue labels are optional. [See how labels appear in the GFF](#tissue-labels-in-rna-evidence).
 
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
+Keep only rows for files you have. For single reads, long reads and mixed
+libraries, copy the appropriate [input format](../docs/input-formats.md#rna-manifest-modes).
+
+### 2. Set five paths
+
+Create `my_run.yaml` in the repository root. Copy the block below, keeping
+the indentation. Use a new `base_dir` for each assembly. The other four
+paths point to existing inputs.
+
+```yaml
+base_dir: /data/runs/my_species
+validate_input_files: true
+genome: /data/genome.fna
+checkpoint: /data/oriongeno_checkpoint
+external_evidence:
+  rnaseq_list: /data/rnaseq.list
+  proteins: /data/proteins.faa
 ```
 
-The default target runs all configured stages, including tissue reports after
-the final merge when the list contains tissue labels. No extra target, switch,
-or sample sheet is needed. See [tissue labels](#tissue-labels-in-rna-evidence).
+- `genome` is the target assembly in FASTA format.
+- `checkpoint` is a [model directory](../docs/model-inputs.md). If you have
+  a prediction GFF, [replace this line](#reuse-annotations).
+- `proteins` contains protein sequences from related species.
+  [See alternatives](../docs/input-formats.md#genome-and-annotations) if you lack a local FASTA.
 
-Keep `validate_input_files: true` to check configured input files early. Input
-BAM integrity and sequence dictionaries are checked automatically before sorting;
-reports are stored under `external_evidence.work_dir`. To run just those checks,
-append the optional `bam_preflight` target. To preview the job graph, add `-n`.
-To resume interrupted jobs with incomplete outputs, add
-`--rerun-incomplete --show-failed-logs`; completed products are reused.
+The [minimal template](config/evidence_merge.minimal.yaml) contains the same
+settings. Snakemake fills in the other values from [the defaults](config/evidence_merge.yaml).
+Relative data paths resolve against `base_dir`. A relative `base_dir` resolves
+from the launch directory.
 
-For EST or assembled transcripts, use the
-[EST template](config/evidence_merge.est.minimal.yaml). It explicitly clears
-the RNA manifest. Set `external_evidence.proteins: ""` if you have no homolog
-FASTA. Without a local protein or CDS input the workflow uses SwissProt.
+### 3. Check the plan and run
 
-Alternatively, the single-node wrapper loads the local override when present:
+Preview the jobs. If Snakemake reports a missing file, correct the path
+before starting the run.
+
+```bash
+snakemake -s workflow/Snakefile --configfile my_run.yaml --cores 8 -n
+```
+
+Remove `-n` to run. Choose a core count that fits your machine.
+
+```bash
+snakemake -s workflow/Snakefile --configfile my_run.yaml --cores 8
+```
+
+Open **`/data/runs/my_species/results/oriongeno_evidence.merged.gff`** if
+you used the example `base_dir`. [Read the results](../docs/outputs.md)
+or [resume a stopped run](#resume-and-inspect-failures).
+
+### Assembled transcripts
+
+Use the [EST template](config/evidence_merge.est.minimal.yaml) for transcript
+FASTA files. Set `external_evidence.est` and keep `rnaseq_list: ""` to clear
+the inherited RNA list. With no local proteins or CDS, the workflow uses SwissProt.
+
+<details>
+<summary>Check BAMs separately or use the single-node wrapper</summary>
+
+BAM integrity and sequence dictionaries are checked automatically before
+sorting. To run these checks alone, append `bam_preflight` to the command.
+Reports are stored under `external_evidence.work_dir`.
+
+The wrapper reads `workflow/config/evidence_merge.local.yaml` when present.
+To use it, save your configuration there and set an absolute `base_dir`.
+A relative `base_dir: outputs` resolves to `workflow/outputs/` with this wrapper.
 
 ```bash
 cd workflow
 bash run_workflow.sh
 ```
 
-The wrapper changes to `workflow/` before launching Snakemake, so a relative
-`base_dir: outputs` writes to `workflow/outputs/`. Set an absolute `base_dir`
-in the local configuration to share the same run directory between wrapper and
-repository-root invocations.
+</details>
 
 ## Reuse annotations
 
-To merge two existing annotations with Original, copy the
-[merge-only template](config/evidence_merge.reuse.minimal.yaml) and fill in the
-GFF and run-directory paths. Set `genome` to the assembly FASTA when available.
-Without a FASTA, two nonempty annotations need at least one shared sequence name.
-The template clears the inherited genome path and disables splice QC.
-
-To reuse only one branch, start from the [RNA template](config/evidence_merge.minimal.yaml)
-and disable just the completed branch. Use the matching annotation setting below.
+**Already have OrionGeno predictions?** In [the configuration above](#2-set-five-paths),
+replace the `checkpoint` line with these two top-level lines. Use predictions for
+the same genome. Keep the genome, RNA and protein paths.
 
 ```yaml
 enable_oriongeno_prediction: false
-oriongeno_gff: /absolute/path/oriongeno.gff3
+oriongeno_gff: /data/oriongeno.gff3
+```
+
+[Run the same commands](#3-check-the-plan-and-run). This skips GPU prediction.
+For one short-read BAM you can also use the
+[CPU demo runner](../examples/bam_protein/README.md#test-your-own-bam-and-proteins).
+
+**Already have both annotations?** Use the
+[merge-only template](config/evidence_merge.reuse.minimal.yaml) with Original.
+Set `genome` when available so the workflow can check coordinates. Without a
+FASTA, the two annotations must share a sequence name if both contain records.
+
+<details>
+<summary>Reuse only the external evidence annotation</summary>
+
+```yaml
 enable_external_evidence_run: false
-evidence_gff: /absolute/path/evidence.gff3
+evidence_gff: /data/evidence.gff3
 ```
 
 For learned merges with the evidence branch disabled, provide a matching feature
@@ -104,10 +137,17 @@ used to prepare the table. If independent splice QC remains enabled without
 evidence generation, supply its required model/training inputs. See the
 [merge guide](../docs/evidence-merge-guide.md).
 
+</details>
+
 ## Select a merge mode
 
-Nonlinear is the default. Its packaged model and feature preparation are automatic.
-To set the mode explicitly:
+Keep **Nonlinear** for the standard run. Choose **Original** to combine two
+existing annotations using structural rules, or **Linear** to compare the
+two statistical models. [Compare the modes](../docs/evidence-merge-guide.md).
+For custom models see [project training](../docs/project-training.md).
+
+<details>
+<summary>Change the mode or reuse prepared features</summary>
 
 ```yaml
 evidence_merge:
@@ -138,18 +178,27 @@ assembly still runs in its original order. Successful prediction removes this
 work directory. Protein alignment can run alongside RNA assembly when the
 configured CPU and memory budgets permit.
 
+</details>
+
 ## Tissue labels in RNA evidence
 
-Tissue names in the RNA list activate this stage automatically. The workflow
-reuses sorted BAMs and quantifies the final merged gene models. It writes
-`gene_sample_expression.tsv`, `gene_tissue_expression.tsv`, and
-`gene_tissue_summary.tsv` under `<merged-output>.tissue/`, with the final gene IDs.
-Unlabelled rows contribute to annotation construction only. Long-read transcript
-and consensus inputs provide tissue support records. See
-[tissue annotation](../docs/tissue-annotation.md) for output definitions and
-requirements for comparing tissues.
+Adding a tissue name to any RNA row gives you two final GFFs from the same
+alignments and assemblies. The primary GFF adds the within-tissue rule.
+The `.global.gff` uses the global and TPM rules. Both report `tissue` and
+`tissue_support` on supported transcripts. The primary GFF also has a
+`.tissue/` directory of gene-level reports.
+
+For a custom `sample.gff3`, the companion is `sample.global.gff3`.
+Linear and Nonlinear prepare a separate global feature table under
+`work/merge_features/global/` by default. [Try tissue labels and read the fractions](../docs/tissue-annotation.md).
 
 ## Resources
+
+Use `--cores` for the CPU budget. For GPU prediction, `prediction.devices: auto`
+lets OrionGeno find available devices.
+
+<details>
+<summary>Adjust thread counts, RAM, disk usage or GPU settings</summary>
 
 - `--cores` limits the total CPUs available to a direct Snakemake invocation.
 - `external_evidence.tool_threads` configures individual tool thread requests.
@@ -235,38 +284,17 @@ inherited from the complete YAML. Set the required `tool_threads` entries explic
 when changing resource allocations. See [prediction parameters](../docs/oriongeno-parameter-guide.md)
 for GPU visibility and memory controls.
 
-The ineffective YAML keys `external_evidence.debug` and `.verbose` have been
-removed and are rejected even when set to false. For direct Snakemake execution,
-use `--keep-incomplete` and `--printshellcmds`. The evidence CLI retains `--debug`
-and `--verbose`, which translate to these functioning Snakemake options without
-writing unused fields into its generated configuration.
+For direct Snakemake debugging, use `--keep-incomplete` and `--printshellcmds`.
+The evidence CLI exposes these as `--debug` and `--verbose`.
+
+</details>
 
 ## Pseudogene evidence and final labels
 
-The workflow builds the final evidence GFF from pre-label models and preserves
-their CDS. Single-exon similarity to a multi-exon gene and the classical defect
-audit provide candidate-level evidence. The catalog recomputes the classical
-decision and sends any proposed label through the same admission policy as the
-raw and dedicated search branches. The classical audit runtime is recorded in
-`12b_pseudogene_defects.benchmark.tsv`.
-
-The default homology thresholds require identity and query coverage strictly
-greater than 80%. Raw PAF/CIGAR discovery and a dedicated miniprot search
-can nominate genomic loci without a complete coding model. A formal label
-requires protein consensus and independent genomic DNA reads supporting the same
-projected event. A conflicting intact projection or same-strand CDS sends the
-candidate to review. CDS protection includes configured external CDS and can use
-an additional `external_evidence.pseudogene_coding_gff`. Supply independently
-sequenced genomic DNA via `external_evidence.pseudogene_dna_bam`. Candidate and
-review tables retain projections, conflicts, and DNA template counts.
-
-Both discovery branches are enabled by default. Fill the input paths in
-`config/evidence_merge.minimal.yaml` and run the standard command above.
-With no independent DNA BAM, discovered pseudogenes remain in review.
-Set `excluded_contigs` in the local pseudogene configuration for sequences
-requiring a separate translation policy. See
-[pseudogene configuration](../docs/pseudogene-candidates.md) for thresholds,
-conflict handling, output files, and independent branch switches.
+The workflow searches for pseudogene candidates by default. A formal label
+requires support from independent genomic DNA. Without that evidence, candidates
+remain available for review. See [pseudogene inputs and decisions](../docs/pseudogene-candidates.md)
+for BAM requirements, genetic codes and the candidate tables.
 
 ## Resume and inspect failures
 

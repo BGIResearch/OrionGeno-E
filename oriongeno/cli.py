@@ -20,6 +20,10 @@ _COMMAND_ALIASES = {
     "project-train",
     "project-update",
     "tissue-annotate",
+    "rna-search",
+    "rna-download",
+    "protein-search",
+    "protein-download",
 }
 
 
@@ -39,6 +43,16 @@ def main(argv: list[str] | None = None) -> None:
         return
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(message)s")
+    if args and args[0] in {"protein-search", "protein-download"}:
+        from .evidence_tools.protein_plan import main as protein_main
+
+        protein_main(args)
+        return
+    if args and args[0] in {"rna-search", "rna-download"}:
+        from .evidence_tools.rna_search import main as rna_main
+
+        rna_main(args)
+        return
     if args and args[0] == "tissue-annotate":
         from .tissue_annotation import main as tissue_main
 

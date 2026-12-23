@@ -1,8 +1,13 @@
 # Pseudogene candidates and raw-alignment discovery
 
-The evidence workflow nominates homologous copies before deciding whether a
-transcript can receive a pseudogene label. Candidate recall and final-label
-recall are separate outputs.
+For a first run, keep the defaults. The workflow searches for candidate
+pseudogenes automatically. Look in `results/evidence/` for the
+[review tables](outputs.md#annotation-and-sequence-files).
+
+A candidate is a locus to examine. A formal pseudogene label requires
+independent genomic DNA support for a disabling change. If you have this
+evidence, set `external_evidence.pseudogene_dna_bam` to a coordinate-sorted
+DNA BAM for the same assembly, with its `.bai` or `.csi` index.
 
 ## Configure the candidate thresholds
 
@@ -42,22 +47,9 @@ external_evidence:
 Raw discovery and the dedicated search are enabled by default. Each branch can
 be disabled independently with its corresponding switch. Their candidate-only
 search leaves the protein alignments used to build coding models unchanged.
-Fill the input paths in
-[`evidence_merge.minimal.yaml`](../workflow/config/evidence_merge.minimal.yaml),
-save a local configuration, and launch from the repository root:
+Use the [standard configuration and launch commands](../workflow/README.md#configure-and-launch)
+after setting the inputs for your assembly.
 
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml \
-  --cores 32 -n
-
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml \
-  --cores 32 --rerun-incomplete
-```
-
-The local configuration supplies the genome, RNA/protein inputs, prediction or
-checkpoint, and output directory as described in the [workflow guide](../workflow/README.md).
 Discovery and the legacy CDS audit use NCBI translation table 1 for ordinary
 contigs. They skip mitochondrial contigs detected from FASTA IDs and
 descriptions or listed in `external_evidence.mito_contigs` (one ID per line)

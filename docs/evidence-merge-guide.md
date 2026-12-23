@@ -1,14 +1,18 @@
 # Evidence merging
 
-OrionGeno-E supports **Original**, **Linear**, and **Nonlinear**. Mode names are
-case insensitive. All modes combine existing annotations and rebuild gene loci.
+| My goal | Mode |
+| --- | --- |
+| Annotate a new assembly with the default workflow | **[Nonlinear](#linear-and-nonlinear)** uses a gradient-boosted model. |
+| Combine two existing GFF or GTF files on a CPU | **[Original](#original)** uses structural rules and is the standalone default. |
+| Compare how two models select candidates | **[Linear](#linear-and-nonlinear)** uses logistic regression with the same candidate rules as Nonlinear. |
+
+All modes rebuild gene loci. Mode names are case insensitive.
 
 ## Full Snakemake workflow
 
-The default mode is **Nonlinear**, with automatic model and feature preparation.
-
-Provide the genome, sequence checkpoint, and RNA/protein inputs from the
-[quick start](../README.md), then choose a mode:
+Follow the [workflow guide](../workflow/README.md#configure-and-launch).
+Keep the defaults for Nonlinear. To change modes, set `evidence_merge.mode`
+in your local configuration.
 
 ```yaml
 evidence_merge:
@@ -144,7 +148,7 @@ Optional sources in learned modes use repeatable `LABEL=PATH` arguments:
 | `--utr-annotation` | Same-CDS UTR decoration of selected structures. |
 | `--rna-transcripts` | RNA transcript structures. |
 | `--protein-alignments` | Protein-to-genome alignment structures. |
-| `--rna-junction-stats` | Optional read-level junction audit table. |
+| `--rna-junction-stats` | Optional read-level counts for auditing and breaking ties between CDS representatives. |
 
 External candidates reaching the manual score gate require the configured score
 and strong structural support:
@@ -157,6 +161,46 @@ Set `evidence_merge.candidate_processing: full` (CLI:
 repair, complete features and learned selection while preserving their sources.
 See [full candidate processing](candidate-processing.md) for identity handling,
 duplicate evidence and project training. The default remains `rules`.
+
+## One transcript per CDS chain
+
+After coding checks, structural selection and UTR updates, the merge keeps
+one existing coding transcript for each combination of sequence, strand
+and ordered CDS intervals. Different CDS boundaries remain separate. The
+winner retains its own exons, UTRs and CDS phases. Noncoding transcripts
+do not enter this comparison. The workflow then rebuilds gene spans from
+the retained models.
+
+Linear and Nonlinear compare candidates in the following order, using the
+next criterion only for ties.
+
+1. More libraries supporting the complete RNA intron chain, including UTR
+   introns. Single-exon models require matching endpoints. The merged RNA
+   GTF supplies library count and maximum TPM in the `:count:TPM` ID suffix.
+2. At least two long reads spanning exactly that intron chain. Separate
+   junction matches cannot establish support for a complete molecule.
+3. The weakest junction in the transcript. The best tier requires at least
+   two libraries per junction, followed by two reads, one read, and no
+   support. Skip this comparison if any candidate in the group is unspliced.
+4. The original RNA chain support flag, higher decision score, higher
+   maximum TPM, longer spliced transcript, then lexicographically smaller
+   final transcript ID.
+
+The optional `external_evidence.junction_read_stats.enabled` setting is off
+by default. When enabled, the existing scan records strand-specific support
+from primary alignments with MAPQ ≥ 20, at least 8 aligned bases in each
+flanking exon, and no duplicate, QC failure or SA tag. Complete long reads
+also require at least 90% aligned query length. Older tables can supply
+strand-specific junction counts but lack complete long-read paths. Missing
+evidence does not trigger a BAM scan during the merge. Original mode has
+only the input structures and uses spliced length followed by ID.
+
+Models that differ only in their UTRs can represent genuine isoforms.
+Removing these alternatives can reduce transcript recall even when all
+distinct coding chains remain. Preserve the RNA GTF to inspect them.
+The learned-mode decision table identifies removed models with
+`reason=lower_same_cds_chain_rank` and links to the retained representative
+through `replaced_by_provenance_id`.
 
 ## Loci and provenance
 

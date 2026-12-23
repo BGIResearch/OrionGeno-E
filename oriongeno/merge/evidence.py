@@ -24,6 +24,7 @@ from .models import (
     TranscriptBundle,
     TranscriptRef,
 )
+from .representatives import index_library_support
 from .transcripts import (
     transcript_cds_bounds,
     transcript_intron_set,
@@ -137,7 +138,8 @@ def build_decision_evidence_index(
 
     if rna_junction_stats:
         index.rna_junction_stats = load_junction_read_stats(
-            (spec.label, spec.path) for spec in rna_junction_stats
+            ((spec.label, spec.path) for spec in rna_junction_stats),
+            long_chain_reads=index.long_chain_reads,
         )
         index.rna_junction_stats_available = True
 
@@ -151,6 +153,7 @@ def build_decision_evidence_index(
         )
         annotation = read_source_annotation(normalized, order=0).annotation
         for transcript in annotation.transcripts.values():
+            index_library_support(index.rna_chain_support, transcript)
             record_ref = _evidence_record_ref(normalized, transcript)
             span = transcript_cluster_span(transcript)
             if span is not None:

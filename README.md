@@ -12,342 +12,154 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a>&nbsp;·
-  <a href="#4-add-external-predictions">Other <em>ab initio</em> predictors</a>&nbsp;·
+  <a href="docs/quickstart.zh-CN.md">中文入门</a>&nbsp;·
   <a href="#benchmark">Benchmark</a>&nbsp;·
-  <a href="#documentation">Documentation</a>&nbsp;·
-  <a href="CHANGELOG.md#v108">v1.0.8</a>&nbsp;·
+  <a href="docs/README.md">Guides</a>&nbsp;·
+  <a href="CHANGELOG.md#v110">v1.1.0</a>&nbsp;·
   <a href="#license">License</a>
 </p>
 
-**OrionGeno-E** combines OrionGeno predictions with RNA and protein evidence to
-annotate genes, transcripts and coding sequences. You can include
-[GFF3 or GTF predictions from other tools](#4-add-external-predictions) such as
-**AUGUSTUS** and **BRAKER**, and trace each retained transcript to its sources.
-
-The Snakemake workflow accepts short and long RNA reads, alignments, assembled
-transcripts, homologous proteins and optional CDS evidence.
+**OrionGeno-E** combines predictions from genome sequence with RNA and protein
+evidence to annotate genes, transcripts and coding regions in eukaryotic
+genomes. The final GFF3 records the sources of each transcript and can also
+include [tissue labels](docs/tissue-annotation.md) from RNA libraries.
 
 ## Quick start
 
-| What do you have? | Start here | Runtime |
-| --- | --- | --- |
-| No input files yet | [1. Try the bundled example](#1-try-the-cpu-example) | CPU |
-| Genome, checkpoint and RNA or EST evidence | [2. Annotate a new assembly](#2-annotate-a-new-assembly) | NVIDIA GPU |
-| OrionGeno and evidence annotations | [3. Merge existing annotations](#3-merge-existing-annotations) | CPU |
-| Additional predictions in GFF3 or GTF | [4. Add external predictions](#4-add-external-predictions) | CPU or NVIDIA GPU |
+**First time here?** Try the small CPU example below. It includes all the data.
+If you have your own files, pick **one** route.
 
-Only the OrionGeno sequence prediction step requires an NVIDIA GPU.
-Clone the repository and run the examples from its root on Linux.
+| I have… | Start here |
+| --- | --- |
+| No data yet | [Try the CPU example](#try-the-cpu-example) |
+| A genome, RNA reads, proteins and an OrionGeno checkpoint | [Annotate a new assembly](#annotate-a-new-assembly) |
+| A genome, OrionGeno predictions, RNA data and proteins | [Reuse predictions on a CPU](workflow/README.md#reuse-annotations) |
+| Two annotation files for the same genome | [Merge existing annotations](#merge-existing-annotations) |
+| Predictions from AUGUSTUS, BRAKER or another tool | [Add external predictions](#add-external-predictions) |
+
+### Try the CPU example
+
+Open a Linux terminal with Git and Conda available. Choose a directory
+whose path contains no spaces. Run these commands in order.
 
 ```bash
 git clone https://github.com/BGIResearch/OrionGeno-E.git
 cd OrionGeno-E
-```
-
-### 1. Try the CPU example
-
-The bundled *Arabidopsis thaliana* example includes a genome fragment, a BAM
-file, proteins and precomputed predictions. It runs without a checkpoint.
-
-```bash
-mamba env create -f examples/bam_protein/environment.yml
+conda env create -f examples/bam_protein/environment.yml
 conda activate oriongeno-demo
 python examples/bam_protein/run_demo.py --cores 4
 ```
 
-Use `conda env create` if Mamba is unavailable. The example processes the BAM
-and protein evidence and runs a Nonlinear merge. The merged GFF is
-`outputs/bam_protein_demo/results/oriongeno_evidence.merged.gff`.
-See the [demo guide](examples/bam_protein/README.md) for the expected outputs and
-the command to reuse predictions with your own BAM and proteins.
-
-### 2. Annotate a new assembly
-
-For **OrionGeno-E v1.0.8**, use the [OrionGeno v1.0.2 weights on Hugging Face](https://huggingface.co/BGI-Research/OrionGeno/tree/main/checkpoints/v1.0.2).
-Choose the [checkpoint folder for your species group](docs/model-inputs.md#sequence-prediction-checkpoint).
-
-Install the [GPU runtime](docs/installation.md). The supplied environment targets Linux
-x86-64, Python 3.10, PyTorch 2.7.0, and CUDA 12.6.
+Look for **`Demo completed`** followed by the path to your GFF. The example
+uses a small region of the *Arabidopsis* genome and precomputed predictions.
+To count the genes it found, run this in the same terminal.
 
 ```bash
-mamba env create -f environment.min.yml
-conda activate oriongeno
-python -m pip install --no-cache-dir --no-deps -r requirements.native-cu126.txt
-python -m pip install .
+gff=outputs/bam_protein_demo/results/oriongeno_evidence.merged.gff
+awk -F '\t' '$3=="gene" {n++} END {print n+0,"genes"}' "$gff"
 ```
 
-From the repository root, download just the checkpoint you need. Replace
-`Angiosperm` (flowering plants) with your group's folder name.
+The count should be positive. Tool versions can change the exact number.
+You can also [use your own BAM and proteins](examples/bam_protein/README.md#test-your-own-bam-and-proteins).
 
-```bash
-weights=checkpoints/v1.0.2/Angiosperm
-hf download BGI-Research/OrionGeno --include "$weights/*" --local-dir .
-printf 'checkpoint: "%s"\n' "$PWD/$weights"
-```
+### Annotate a new assembly
 
-Prepare a whitespace-delimited RNA list with one library per line. Put paired
-reads on the same line and add an optional tissue name after the type tag:
+Only sequence prediction needs an NVIDIA GPU. OrionGeno-E v1.1.0 uses
+[OrionGeno v1.0.2 prediction weights](docs/model-inputs.md#sequence-prediction-checkpoint).
+The merge models are included in this repository.
 
-```text
-/data/brain_R1.fastq.gz /data/brain_R2.fastq.gz fastq brain
-/data/liver_R1.fastq.gz /data/liver_R2.fastq.gz fastq liver
-/data/heart.bam bam heart
-```
+1. [Install the GPU environment](docs/installation.md#environment).
+2. [Download the checkpoint for your species group](docs/model-inputs.md#download-a-checkpoint).
+3. [List your RNA libraries](docs/input-formats.md#rna-manifest-modes).
+   For example, `/data/reads.bam bam brain` labels one library as brain.
+4. [Set your paths and run the workflow](workflow/README.md#configure-and-launch).
+   Keep the defaults for your first run. Snakemake runs the steps in order.
 
-Copy the [minimal RNA configuration](workflow/config/evidence_merge.minimal.yaml).
+Missing evidence? Preview available [RNA reads](docs/rna-search.md) or
+[related proteins](docs/protein-search.md) before downloading them.
 
-```bash
-cp workflow/config/evidence_merge.minimal.yaml workflow/config/evidence_merge.local.yaml
-```
+### Merge existing annotations
 
-In the local copy, replace the top-level `checkpoint` line with the line
-printed above. It points to the folder containing `config.json` and
-`pytorch_model.bin`. Set `external_evidence.rnaseq_list` to your RNA list.
-Give each assembly its own absolute `base_dir`. For
-assembled transcript or EST input, copy the
-[EST configuration](workflow/config/evidence_merge.est.minimal.yaml), which
-clears the inherited RNA manifest, to the same local filename. With no local
-homolog FASTA or CDS input,
-set `external_evidence.proteins: ""` to use SwissProt. See the
-[input guide](docs/input-formats.md) for the manifest formats and offline inputs.
-
-If you also have predictions from another tool, [add them to the same configuration](#4-add-external-predictions)
-before launching Snakemake.
-
-After editing the configuration, run the whole workflow from the repository root:
-
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
-```
-
-This command runs prediction, evidence processing, annotation merging, and tissue
-expression analysis for labelled RNA libraries. It reuses the RNA alignments and
-quantifies the final gene models automatically; no separate tissue command or
-sample sheet is needed. Rows without a tissue name still contribute to annotation.
-
-The final GFF is `results/oriongeno_evidence.merged.gff` under `base_dir`.
-Its `.provenance.tsv` and `.run_manifest.json` record transcript sources and
-input fingerprints.
-With tissue labels, `results/oriongeno_evidence.merged.gff.tissue/` also contains
-gene expression and tissue summary tables linked by the final gene IDs. See
-[tissue annotation](docs/tissue-annotation.md) for the labels and output files.
-Check `logs/failure_diagnostics.md` and the rule logs after
-a failed job. See the [output reference](docs/outputs.md) for final protein and
-transcript export.
-
-Input BAMs are checked automatically before sorting. To preview the job graph,
-add `-n`. To resume interrupted jobs with incomplete outputs, add
-`--rerun-incomplete --show-failed-logs`; completed products are reused.
-
-### 3. Merge existing annotations
-
-For two annotations of the same assembly, use the standalone Original merge.
-Include the assembly FASTA when available to verify sequence names and
-coordinates for both annotations.
+Use a CPU for an OrionGeno annotation and an evidence annotation. From the
+cloned repository, run the following in a Python 3.10+ environment.
+Replace the three `/data/` paths with files from the same genome assembly.
 
 ```bash
 python -m pip install .
-
 python -m oriongeno evidence-merge --mode Original \
-  --oriongeno /absolute/path/oriongeno.gff3 \
-  --evidence /absolute/path/evidence.gff3 \
-  --genome /absolute/path/genome.fna \
+  --oriongeno /data/oriongeno.gff3 \
+  --evidence /data/evidence.gff3 \
+  --genome /data/genome.fna \
   --output results/merged.gff3
 ```
 
-You can omit `--genome` if the FASTA is unavailable and the inputs share
-sequence names. For Snakemake, use the
-[merge-only configuration](workflow/config/evidence_merge.reuse.minimal.yaml).
-The [workflow guide](workflow/README.md#reuse-annotations) also covers reusing
-one branch and running the other.
+The genome lets OrionGeno-E check sequence names and coordinates.
+[See the merge guide](docs/evidence-merge-guide.md#original) for other options.
 
-### 4. Add external predictions
+<a id="4-add-external-predictions"></a>
 
-Run the other *ab initio* predictor separately and add its **GFF3 or GTF output**
-as a candidate source. Include transcript, exon and CDS relationships on the
-same assembly with matching contig names and coordinates. Keep the primary
-OrionGeno prediction separate so each tool retains its own source label.
+### Add external predictions
 
-Start with the [workflow configuration in step 2](#2-annotate-a-new-assembly).
-Keep the genome and evidence inputs. Add the following block to
-`workflow/config/evidence_merge.local.yaml`, or edit the existing
-`evidence_merge` block. Keep one entry per file and give each source a unique label.
+Run the predictor on the same assembly. Add its GFF3 or GTF to your
+[workflow configuration](docs/candidate-processing.md#enable-the-option)
+before starting Snakemake. Give each predictor its own label.
 
-```yaml
-evidence_merge:
-  mode: Nonlinear
-  candidate_processing: full
-  candidate_annotations:
-    - label: AUGUSTUS
-      path: /data/target/augustus.gff3
-    - label: BRAKER
-      path: /data/target/braker.gtf
-```
+## Read your results
 
-**If you already have an OrionGeno GFF**, add these top-level settings
-outside `evidence_merge`. This skips GPU prediction and removes the need for
-a checkpoint. Otherwise, keep the checkpoint from step 2.
+Start with **`results/oriongeno_evidence.merged.gff`** inside the workflow run
+directory. With RNA tissue labels, you also get `oriongeno_evidence.merged.global.gff`
+for comparison. The two files share alignments and assemblies.
 
-```yaml
-enable_oriongeno_prediction: false
-oriongeno_gff: /data/target/oriongeno.gff3
-```
-
-Keep the evidence workflow and splice QC enabled so Snakemake can prepare
-the required features. Replace the example paths, then run from the repository root.
-
-```bash
-snakemake -s workflow/Snakefile \
-  --configfile workflow/config/evidence_merge.local.yaml --cores 8
-```
-
-| `candidate_processing` | How external predictions are handled |
+| Where to look | How to read it |
 | --- | --- |
-| `rules` (default) | Candidates must meet the structural support rules. |
-| `full` | Candidates undergo the same coding checks, evidence-guided repair and model selection as OrionGeno predictions. |
+| Column 2 on an `mRNA` row | `Evidence,OrionGeno` means both sources contributed to that transcript. |
+| Column 9 on a supported transcript | `tissue=brain;tissue_support=4/5` means four of five brain libraries support its structure. |
+| `gene_tissue_expression.tsv` in the primary GFF’s `.tissue/` directory | Look up gene expression by tissue. |
 
-Both options require **Linear** or **Nonlinear**. **Original** accepts only
-the two annotations in step 3. To see which candidates were retained, check
-`source_label`, `transcript_id` and `selected` in
-`results/oriongeno_evidence.merged.gff.decision.tsv` under `base_dir`.
+The final annotation keeps [one transcript per exact CDS chain](docs/evidence-merge-guide.md#one-transcript-per-cds-chain).
+This reduces duplicate coding models but removes alternative UTR structures
+from the final GFF. Keep the merged RNA GTF for studies of UTR diversity.
 
-For a [standalone learned merge](docs/evidence-merge-guide.md#linear-and-nonlinear),
-repeat `--candidate-annotation LABEL=PATH` for each file. To use
-`--candidate-processing full`, supply a matching feature table and completion
-manifest prepared with the same candidates and settings. See the
-[external prediction guide](docs/candidate-processing.md) for details.
+[Export protein and transcript FASTA files](docs/outputs.md#export-final-sequences)
+from the merged GFF. If a run stops, see [how to resume](workflow/README.md#resume-and-inspect-failures).
 
 ## Choose a merge mode
 
-| Mode | How it merges | When to use it |
-| --- | --- | --- |
-| **Original** | Applies structural rules, uses evidence UTRs when CDS structures match, and rebuilds gene loci. | Merge existing annotations while preserving their input CDS structures. |
-| **Linear** | Uses logistic regression to select eligible OrionGeno candidates whose CDS structures lack an exact match in the evidence annotation. | Compare a linear selector with Nonlinear under the same evidence and merge rules. |
-| **Nonlinear** | Uses histogram gradient boosting to select candidates from the same eligible set. | Run the standard evidence-aware annotation workflow. |
-
-The full Snakemake workflow defaults to **Nonlinear**. Set `evidence_merge.mode`
-to change it. The standalone `oriongeno evidence-merge` command defaults to
-**Original**. In Snakemake, Linear and Nonlinear automatically use their
-packaged models, enable coding QC, and generate the required feature table and
-manifest from the current inputs. See the [merge guide](docs/evidence-merge-guide.md)
-for candidate eligibility and standalone examples.
+Leave **Nonlinear** selected for a normal workflow run. Use **Original**
+for the two-file merge above. **Linear** provides an alternative statistical
+model for comparison. [Compare the three modes](docs/evidence-merge-guide.md).
 
 ## Run individual stages
 
-`OrionGeno` is the sequence predictor behind OrionGeno-E. The Python package
-and command-line tool are both named `oriongeno`. For standalone prediction,
-pass the [checkpoint folder from step 2](#2-annotate-a-new-assembly) to
-`--checkpoint`. This example uses the flowering plant weights.
-
-```bash
-python -m oriongeno multi \
-  --genome genome.fna --checkpoint checkpoints/v1.0.2/Angiosperm \
-  --output results/oriongeno.gff3 --devices auto
-```
-
-Use `--help` with a command for its full interface. See the
-[parameter guide](docs/oriongeno-parameter-guide.md) and [workflow guide](workflow/README.md).
-
-## v1.0.8 changes
-
-Column 2 of the merged GFF now lists the sources of each gene and transcript.
-For example, when OrionGeno supplies the CDS and RNA evidence supplies the
-UTRs, the transcript shows `Evidence,OrionGeno`. The CDS keeps `OrionGeno`
-and the UTRs show `Evidence`. A second transcript from OrionGeno alone keeps
-`OrionGeno`, even within the same gene.
-
-The workflow also supports [tissue expression profiles](docs/tissue-annotation.md)
-and resumable prediction windows. See the [output guide](docs/outputs.md#read-annotation-provenance)
-for source labels and the [changelog](CHANGELOG.md#v108) for the full release notes.
-
-<details>
-<summary>v1.0.7 pseudogene classification and input requirements</summary>
-
-- Apply one pseudogene admission policy to legacy and newly discovered candidates.
-- Require independent genomic DNA support for formal pseudogene labels.
-- Protect coding loci using local and external CDS blocks and intact protein projections.
-- Validate independent genomic DNA BAMs against the assembly, including sort
-  order and index usability.
-- Use per-contig translation tables for pseudogene detection and resolve tied
-  protein projections consistently.
-- Record external CDS protection and BAM validation in the pseudogene catalog
-  manifest and link it from the final merge manifest.
-
-Configure the input paths in
-[`evidence_merge.minimal.yaml`](workflow/config/evidence_merge.minimal.yaml).
-The final merged GFF includes supported protein-coding genes and lncRNAs.
-For formal pseudogene labels, set `external_evidence.pseudogene_dna_bam` to a
-coordinate-sorted BAM of independently sequenced genomic DNA aligned to the
-input assembly. Provide a `.bai` or `.csi` index. Set
-`external_evidence.pseudogene.genetic_codes` to assign translation tables by
-contig ID, for example `{chrM: 2}` for a vertebrate mitochondrial contig named
-`chrM`. Detected mitochondrial contigs require an explicit table to enter
-pseudogene discovery.
-See the [pseudogene guide](docs/pseudogene-candidates.md) for the admission rules and outputs.
-
-</details>
+The command is `oriongeno`. See the [command list](oriongeno/README.md)
+for individual steps and the [parameter guide](docs/oriongeno-parameter-guide.md)
+for prediction settings.
 
 ## Features
 
-- Predict gene structures from a genome FASTA using a supplied OrionGeno checkpoint.
-- Run prediction on one or multiple NVIDIA GPUs.
-- Build evidence-derived annotations from RNA reads or BAMs and protein sequences.
-- Reuse existing prediction and evidence annotations.
-- Combine annotations with **Original**, **Linear**, or **Nonlinear** merging.
-- [Include predictions from other tools](#4-add-external-predictions) and track their sources.
-- Optionally [train and update project-specific merge models](docs/project-training.md)
-  from annotated assemblies for pangenome annotation.
-- Export annotations with transcript provenance and input fingerprints.
-- Assess annotations against a reference or with BUSCO using the supplied utilities.
+- [RNA and protein evidence, optional CDS and assembled transcripts](docs/input-formats.md)
+- [Single- and multi-GPU prediction](docs/oriongeno-parameter-guide.md#sequence-prediction)
+- [Optional tissue labels and expression reports](docs/tissue-annotation.md)
+- [Pseudogene review](docs/pseudogene-candidates.md) and [project-specific merge models](docs/project-training.md)
 
 ## Benchmark
 
-The benchmark compares six methods across 20 species: OrionGeno-E 1.0.6,
-OrionGeno 1.0.2, EviANN 2.0.7, BRAKER4 0.6.0-beta, ANNEVO 2.3.3, and
-Tiberius 2.0.7. See the [benchmark results](docs/benchmark.md) for tables
-and clade-specific checkpoints.
+The figure compares **gene-level precision and sensitivity** across 19 species.
+Six methods have results for all 19 species. EGAPx (teal plus signs) has
+results for 13. Asterisks mark the six species used to train the OrionGeno-E
+merge classifier.
 
-![Mean precision and sensitivity across 20 species at the gene, CDS chain, and transcript levels](docs/figures/benchmark-overview.svg)
+![Gene-level precision versus sensitivity by species, with red triangles for OrionGeno-E and teal plus signs for EGAPx](docs/figures/benchmark-gene-by-species.png)
 
-[View the overview as SVG](docs/figures/benchmark-overview.svg).
-
-<details>
-<summary>View gene-level results for all 20 species</summary>
-
-![Gene-level precision and sensitivity for six annotation methods across 20 species](docs/figures/benchmark-gene-by-species.svg)
-
-[View the species-level figure as SVG](docs/figures/benchmark-gene-by-species.svg).
-
-</details>
-
-<details>
-<summary>View CDS chain-level results for all 20 species</summary>
-
-![CDS chain-level precision and sensitivity for six annotation methods across 20 species](docs/figures/benchmark-cds-by-species.svg)
-
-[View the CDS chain-level figure as SVG](docs/figures/benchmark-cds-by-species.svg).
-
-</details>
-
-<details>
-<summary>View transcript-level results for all 20 species</summary>
-
-![Transcript-level precision and sensitivity for six annotation methods across 20 species](docs/figures/benchmark-transcript-by-species.svg)
-
-[View the transcript-level figure as SVG](docs/figures/benchmark-transcript-by-species.svg).
-
-</details>
+[Full-size figure](docs/figures/benchmark-gene-by-species.png) ·
+[Benchmark results](docs/benchmark.md) ·
+[Per-species scores (CSV)](docs/benchmark-data/benchmark.csv)
 
 ## Documentation
 
-| Topic | Guides |
-| --- | --- |
-| Getting started | [Overview](docs/pipeline-overview.md) · [Installation](docs/installation.md) · [Model inputs](docs/model-inputs.md) |
-| Preparing a run | [Input formats](docs/input-formats.md) · [Workflow](workflow/README.md) · [Parameters](docs/oriongeno-parameter-guide.md) |
-| Combining predictions | [External predictions](docs/candidate-processing.md) · [Merge modes](docs/evidence-merge-guide.md) · [Project training](docs/project-training.md) |
-| Interpreting results | [Output files](docs/outputs.md) · [Tissue expression](docs/tissue-annotation.md) · [Assessment](docs/assessment.md) |
-| Reference | [All documentation](docs/README.md) · [Development tests](tests/README.md) |
+[All guides](docs/README.md) · [How the workflow works](docs/pipeline-overview.md) ·
+[Output files](docs/outputs.md) · [Assess an annotation](docs/assessment.md) ·
+[Release notes](CHANGELOG.md)
 
 ## License
 
